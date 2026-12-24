@@ -1,0 +1,33 @@
+// Tudo que muda de uma comunidade para outra mora aqui.
+
+export const site = {
+  groupName: 'Agile Campinas',
+  shortName: 'Agile Campinas',
+  tagline: 'Comunidade ágil de Campinas e região.',
+
+  // Usado em <title>, meta description e compartilhamento em redes sociais.
+  description:
+    'Comunidade Agile Campinas: eventos, troca de conhecimento sobre metodologias ágeis e Call for Papers aberto para quem quer palestrar.',
+
+  // TODO: revisar este texto com a liderança do grupo — só aparece se o
+  // Sympla ainda não tiver nenhum evento sincronizado (ver Events.astro).
+  history: [
+    'O Agile Campinas nasceu da vontade de reunir quem trabalha ou estuda métodos ágeis — Scrum, Kanban, XP e afins — na região de Campinas para trocar experiência, aprender junto e fortalecer a comunidade local.',
+    'Realizamos encontros periódicos com palestras técnicas, cases reais e espaço para quem está dando os primeiros passos em agilidade. Todo mundo é bem-vindo — de quem nunca participou de uma dinâmica ágil até quem vive de coaching e facilitação.',
+  ],
+
+  // TODO: confirmar/criar estas redes sociais.
+  social: {
+    instagram: 'https://instagram.com/agilecampinas',
+    linkedin: 'https://linkedin.com/company/agile-campinas',
+  },
+
+  contactEmail: 'agilecampinaseregiao@gmail.com',
+
+  sympla: {
+    // Página pública do produtor na Sympla, usada como link de "ver todos os
+    // eventos" quando a lista sincronizada ainda está vazia (ver Events.astro
+    // e Hero.astro). TODO: confirmar a URL pública real do produtor.
+    producerUrl: 'https://www.sympla.com.br/produtor/agilecampinas',
+  },
+} as const;

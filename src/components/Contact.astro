@@ -1,0 +1,90 @@
+---
+import { site } from '../data/site.config';
+---
+
+<section class="section wrap" id="contato">
+  <div class="section-heading">
+    <p class="kicker">FALA COM A GENTE</p>
+    <h2>Contato e redes sociais</h2>
+  </div>
+  <div class="contact-section">
+    <div class="contact-card">
+      <h3>Redes sociais</h3>
+      <a href={site.social.instagram} target="_blank" rel="noopener">
+        <svg class="contact-icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="20" x="2" y="2" rx="5" ry="5"></rect><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path><line x1="17.5" x2="17.51" y1="6.5" y2="6.5"></line></svg>
+        Instagram
+      </a>
+      <a href={site.social.linkedin} target="_blank" rel="noopener">
+        <svg class="contact-icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z"></path><rect width="4" height="12" x="2" y="9"></rect><circle cx="4" cy="4" r="2"></circle></svg>
+        LinkedIn
+      </a>
+    </div>
+    <div class="contact-card">
+      <h3>E-mail</h3>
+      <a href={`mailto:${site.contactEmail}`}>
+        <svg class="contact-icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"></rect><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path></svg>
+        {site.contactEmail}
+      </a>
+    </div>
+    <div class="contact-card">
+      <h3>Novidades por e-mail</h3>
+      <p>Avisos de novos eventos e call for papers, sem spam.</p>
+      <form class="newsletter-form" id="newsletter-form" aria-label="Cadastro de newsletter">
+        <div class="field-row">
+          <div class="field" style="margin-bottom: 0; flex: 1;">
+            <label for="newsletter-email" class="sr-only">E-mail</label>
+            <input
+              id="newsletter-email"
+              name="email"
+              type="email"
+              required
+              maxlength="254"
+              placeholder="seu@email.com"
+              autocomplete="email"
+            />
+          </div>
+          <button class="button primary" type="submit">Quero receber</button>
+        </div>
+        <label class="consent">
+          <input type="checkbox" name="consent" required />
+          <span>Autorizo o envio de e-mails com novidades do grupo.</span>
+        </label>
+        <p class="form-status" id="newsletter-status" role="status"></p>
+      </form>
+    </div>
+  </div>
+</section>
+
+<script>
+  import { supabase } from '../lib/supabase';
+
+  const form = document.getElementById('newsletter-form') as HTMLFormElement;
+  const status = document.getElementById('newsletter-status') as HTMLParagraphElement;
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+
+    const data = new FormData(form);
+    const submitButton = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    submitButton.disabled = true;
+    status.textContent = '';
+    status.className = 'form-status';
+
+    const { error } = await supabase.from('newsletter_subscribers').insert({
+      email: data.get('email'),
+      consent: data.get('consent') === 'on',
+    });
+
+    submitButton.disabled = false;
+
+    if (error) {
+      status.textContent = 'Algo deu errado ao cadastrar. Tenta de novo em instantes.';
+      status.classList.add('error');
+      return;
+    }
+
+    status.textContent = 'Cadastrado! Você vai receber nossas novidades.';
+    status.classList.add('success');
+    form.reset();
+  });
+</script>

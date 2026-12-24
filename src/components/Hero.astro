@@ -1,0 +1,30 @@
+---
+import { site } from '../data/site.config';
+---
+
+<section class="hero wrap" id="inicio">
+  <div>
+    <span class="open-label"><span></span> Comunidade ativa</span>
+    <p class="kicker">COMUNIDADE ÁGIL</p>
+    <h1>{site.groupName}</h1>
+    <p>{site.tagline}</p>
+    <p>
+      Encontros, troca de conhecimento e espaço para quem quer dar os primeiros
+      passos — ou os próximos — em agilidade.
+    </p>
+    <div class="hero-actions">
+      <a class="button primary" href="#call-for-papers">Quero palestrar</a>
+      <a class="text-link" href="#historia">Conhecer o grupo ↓</a>
+    </div>
+  </div>
+  <div class="history-card">
+    <p class="kicker">ONDE NOS ENCONTRAR</p>
+    <h3>Eventos na Sympla</h3>
+    <p>
+      Acompanhe nossos próximos encontros e participe da comunidade.
+    </p>
+    <a class="button secondary" href={site.sympla.producerUrl} target="_blank" rel="noopener">
+      Ver eventos na Sympla
+    </a>
+  </div>
+</section>

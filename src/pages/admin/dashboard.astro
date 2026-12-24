@@ -1,0 +1,253 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+---
+
+<AdminLayout title="Dashboard">
+  <div class="admin-header">
+    <div>
+      <p class="kicker">DASHBOARD</p>
+      <h1>Visão geral</h1>
+    </div>
+  </div>
+
+  <p class="admin-subtitle">
+    O gráfico abaixo mostra o <strong>total de eventos publicados</strong> na
+    Sympla, capturado 1x por dia a partir de quando esta tela entrou no ar —
+    uma aproximação da atividade do grupo ao longo do tempo (a Sympla não tem
+    um conceito de "membros do grupo" como o Meetup).
+  </p>
+
+  <div id="campaigns-content"></div>
+
+  <div id="dashboard-content">
+    <p class="admin-loading">Carregando métricas…</p>
+  </div>
+
+  <script>
+    import { supabase } from '../../lib/supabase';
+    import { escapeHtml } from '../../lib/escape-html';
+
+    type HistoryRow = { date: string; events_count: number };
+    type Campaign = {
+      id: string;
+      name: string;
+      goal_type: 'pessoas' | 'eventos';
+      current_value: number;
+      goal_value: number;
+      start_date: string;
+      end_date: string;
+    };
+
+    const GOAL_LABEL: Record<Campaign['goal_type'], string> = {
+      pessoas: 'Pessoas',
+      eventos: 'Eventos',
+    };
+
+    const campaignsContent = document.getElementById('campaigns-content')!;
+    const content = document.getElementById('dashboard-content')!;
+
+    function formatDate(isoDate: string) {
+      const [y, m, d] = isoDate.split('-');
+      return `${d}/${m}/${y}`;
+    }
+
+    function formatDateLong(isoDate: string) {
+      return new Date(`${isoDate}T00:00:00`).toLocaleDateString('pt-BR', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+    }
+
+    function renderEmpty() {
+      content.innerHTML = `
+        <p class="admin-empty-state">
+          Ainda não há dados capturados. A primeira captura acontece na
+          próxima sincronização automática com a Sympla (até 3x por dia).
+        </p>
+      `;
+    }
+
+    function renderSingle(row: HistoryRow) {
+      content.innerHTML = `
+        <div class="stat-tile">
+          <span class="stat-label">Total de eventos publicados na Sympla</span>
+          <span class="stat-value">${row.events_count.toLocaleString('pt-BR')}</span>
+          <span class="stat-meta">Capturado em ${formatDateLong(row.date)}</span>
+        </div>
+        <p class="admin-note">
+          Só um dia de captura até agora — o gráfico de evolução aparece a
+          partir do segundo dia.
+        </p>
+      `;
+    }
+
+    function renderChart(rows: HistoryRow[]) {
+      const latest = rows[rows.length - 1];
+      const first = rows[0];
+      const delta = latest.events_count - first.events_count;
+      const deltaSign = delta > 0 ? '+' : delta < 0 ? '' : '±';
+      const deltaClass = delta > 0 ? 'up' : delta < 0 ? 'down' : '';
+
+      const W = 800;
+      const H = 240;
+      const padLeft = 8;
+      const padRight = 56;
+      const padTop = 24;
+      const padBottom = 32;
+      const plotW = W - padLeft - padRight;
+      const plotH = H - padTop - padBottom;
+
+      const counts = rows.map((r) => r.events_count);
+      const min = Math.min(...counts);
+      const max = Math.max(...counts);
+      const span = max - min || 1;
+
+      const points = rows.map((row, i) => {
+        const x = padLeft + (rows.length === 1 ? 0 : (i / (rows.length - 1)) * plotW);
+        const y = padTop + plotH - ((row.events_count - min) / span) * plotH;
+        return { x, y, row };
+      });
+
+      const linePath = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
+      const last = points[points.length - 1];
+
+      content.innerHTML = `
+        <div class="stat-row">
+          <div class="stat-tile">
+            <span class="stat-label">Total de eventos publicados na Sympla</span>
+            <span class="stat-value">${latest.events_count.toLocaleString('pt-BR')}</span>
+            <span class="stat-meta">Capturado em ${formatDateLong(latest.date)}</span>
+          </div>
+          <div class="stat-tile">
+            <span class="stat-label">Desde ${formatDateLong(first.date)}</span>
+            <span class="stat-value stat-delta ${deltaClass}">${deltaSign}${Math.abs(delta).toLocaleString('pt-BR')}</span>
+            <span class="stat-meta">${rows.length} dia${rows.length > 1 ? 's' : ''} de captura</span>
+          </div>
+        </div>
+        <div class="chart-card">
+          <div class="chart-wrap">
+            <svg id="events-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Evolução do total de eventos publicados na Sympla">
+              <line x1="${padLeft}" y1="${padTop}" x2="${W - padRight}" y2="${padTop}" class="chart-gridline" />
+              <line x1="${padLeft}" y1="${padTop + plotH}" x2="${W - padRight}" y2="${padTop + plotH}" class="chart-gridline" />
+              <text x="${W - padRight + 8}" y="${padTop + 4}" class="chart-axis-label">${max.toLocaleString('pt-BR')}</text>
+              <text x="${W - padRight + 8}" y="${padTop + plotH + 4}" class="chart-axis-label">${min.toLocaleString('pt-BR')}</text>
+              <path d="${linePath}" class="chart-line" fill="none" />
+              <circle cx="${last.x}" cy="${last.y}" r="5" class="chart-end-dot" />
+              <circle cx="${last.x}" cy="${last.y}" r="7" class="chart-end-ring" />
+              <text x="${Math.min(last.x, W - padRight - 4)}" y="${last.y - 12}" class="chart-end-label" text-anchor="end">${latest.events_count.toLocaleString('pt-BR')}</text>
+              <line id="chart-crosshair" x1="0" y1="${padTop}" x2="0" y2="${padTop + plotH}" class="chart-crosshair" style="opacity: 0;" />
+              <rect x="${padLeft}" y="${padTop}" width="${plotW}" height="${plotH}" fill="transparent" id="chart-hit-area" />
+            </svg>
+            <div id="chart-tooltip" class="chart-tooltip" style="opacity: 0;"></div>
+          </div>
+          <div class="chart-axis-dates">
+            <span>${formatDate(first.date)}</span>
+            <span>${formatDate(latest.date)}</span>
+          </div>
+        </div>
+      `;
+
+      const svg = document.getElementById('events-chart') as unknown as SVGSVGElement;
+      const hitArea = document.getElementById('chart-hit-area')!;
+      const crosshair = document.getElementById('chart-crosshair')!;
+      const tooltip = document.getElementById('chart-tooltip')!;
+
+      function nearestPoint(clientX: number) {
+        const rect = svg.getBoundingClientRect();
+        const ratio = (clientX - rect.left) / rect.width;
+        const svgX = ratio * W;
+        let nearest = points[0];
+        let bestDist = Infinity;
+        for (const p of points) {
+          const dist = Math.abs(p.x - svgX);
+          if (dist < bestDist) {
+            bestDist = dist;
+            nearest = p;
+          }
+        }
+        return nearest;
+      }
+
+      function showTooltip(point: (typeof points)[number]) {
+        crosshair.setAttribute('x1', String(point.x));
+        crosshair.setAttribute('x2', String(point.x));
+        crosshair.setAttribute('style', 'opacity: 1;');
+
+        tooltip.textContent = '';
+        const valueEl = document.createElement('strong');
+        valueEl.textContent = point.row.events_count.toLocaleString('pt-BR');
+        const dateEl = document.createElement('span');
+        dateEl.textContent = formatDateLong(point.row.date);
+        tooltip.appendChild(valueEl);
+        tooltip.appendChild(dateEl);
+
+        const pct = point.x / W;
+        tooltip.style.left = `${pct * 100}%`;
+        tooltip.style.opacity = '1';
+      }
+
+      function hideTooltip() {
+        crosshair.setAttribute('style', 'opacity: 0;');
+        tooltip.style.opacity = '0';
+      }
+
+      hitArea.addEventListener('pointermove', (e) => {
+        showTooltip(nearestPoint((e as PointerEvent).clientX));
+      });
+      hitArea.addEventListener('pointerleave', hideTooltip);
+    }
+
+    function renderCampaigns(campaigns: Campaign[]) {
+      const today = new Date().toISOString().slice(0, 10);
+      const active = campaigns.filter((c) => today >= c.start_date && today <= c.end_date);
+
+      if (active.length === 0) {
+        campaignsContent.innerHTML = '';
+        return;
+      }
+
+      campaignsContent.innerHTML = `
+        <h2 class="mailing-section-title">Campanhas ativas</h2>
+        <div class="stat-row">
+          ${active
+            .map((c) => {
+              const pct = Math.min(100, Math.round((c.current_value / c.goal_value) * 100));
+              return `
+            <div class="stat-tile">
+              <span class="stat-label">${escapeHtml(c.name)}</span>
+              <span class="stat-value" style="font-size: 1.5rem;">${c.current_value.toLocaleString('pt-BR')} / ${c.goal_value.toLocaleString('pt-BR')}</span>
+              <span class="stat-meta">${GOAL_LABEL[c.goal_type]} · até ${formatDate(c.end_date)} · ${pct}%</span>
+              <div class="progress-track" style="margin-top: 0.5rem; margin-bottom: 0;"><div class="progress-fill" style="width: ${pct}%;"></div></div>
+            </div>
+          `;
+            })
+            .join('')}
+        </div>
+      `;
+    }
+
+    async function load() {
+      const [historyResult, campaignsResult] = await Promise.all([
+        supabase.from('events_count_history').select('date, events_count').order('date', { ascending: true }),
+        supabase.from('campaigns').select('*'),
+      ]);
+
+      if (!campaignsResult.error && campaignsResult.data) {
+        renderCampaigns(campaignsResult.data as Campaign[]);
+      }
+
+      if (historyResult.error) {
+        content.innerHTML = '<p class="admin-empty-state">Não foi possível carregar as métricas agora.</p>';
+        return;
+      }
+
+      const rows = (historyResult.data ?? []) as HistoryRow[];
+      if (rows.length === 0) renderEmpty();
+      else if (rows.length === 1) renderSingle(rows[0]);
+      else renderChart(rows);
+    }
+
+    load();
+  </script>
+</AdminLayout>

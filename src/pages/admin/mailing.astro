@@ -1,0 +1,219 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+---
+
+<AdminLayout title="Mailing">
+  <div class="admin-header">
+    <div>
+      <p class="kicker">MAILING</p>
+      <h1>Disparo de e-mail</h1>
+    </div>
+  </div>
+
+  <p class="admin-subtitle">
+    Esse disparo alcança só quem já deu o e-mail diretamente — candidatos do
+    Call for Papers e inscritos na newsletter do site. A Sympla não expõe o
+    e-mail de quem compra ingresso a terceiros — não dá pra mandar e-mail pra
+    quem só comprou ingresso pela Sympla.
+  </p>
+
+  <h2 class="mailing-section-title">Candidatos do Call for Papers</h2>
+  <div class="admin-filter-tabs" role="tablist">
+    <button class="admin-filter-tab" data-status="pending" type="button">Pendentes</button>
+    <button class="admin-filter-tab active" data-status="approved" type="button">Aprovados</button>
+    <button class="admin-filter-tab" data-status="rejected" type="button">Rejeitados</button>
+    <button class="admin-filter-tab" data-status="all" type="button">Todos</button>
+  </div>
+  <div id="cfp-list" class="submissions-list">
+    <p class="admin-loading">Carregando candidatos…</p>
+  </div>
+
+  <h2 class="mailing-section-title">Inscritos na newsletter</h2>
+  <div id="newsletter-list" class="submissions-list">
+    <p class="admin-loading">Carregando inscritos…</p>
+  </div>
+
+  <form id="mailing-form" class="admin-form">
+    <div class="form-grid">
+      <div class="field full">
+        <label for="subject">Assunto <span>*</span></label>
+        <input id="subject" name="subject" required maxlength="200" />
+      </div>
+      <div class="field full">
+        <label for="body">Mensagem <span>*</span></label>
+        <textarea id="body" name="body" rows="8" required placeholder="Olá! ..."></textarea>
+      </div>
+    </div>
+    <p class="admin-note" id="selection-summary">Nenhum destinatário selecionado.</p>
+    <div class="submission-actions">
+      <button class="button primary" id="open-gmail-button" type="submit">Abrir no Gmail</button>
+    </div>
+    <p class="admin-note">
+      O e-mail é só preparado aqui — nada é enviado automaticamente. Ao
+      clicar, abre uma nova aba do Gmail (conta aws.ug.rmp@gmail.com) já com
+      destinatários (em cópia oculta), assunto e mensagem preenchidos, pra
+      você revisar e clicar em Enviar lá.
+    </p>
+  </form>
+
+  <script>
+    import { supabase } from '../../lib/supabase';
+    import { escapeHtml } from '../../lib/escape-html';
+
+    type Recipient = { id: string; email: string; label: string; badge: string; badgeClass: string };
+
+    type Submission = {
+      id: string;
+      name: string;
+      email: string;
+      status: 'pending' | 'approved' | 'rejected';
+    };
+
+    type Subscriber = { id: string; email: string; created_at: string };
+
+    const STATUS_LABEL: Record<Submission['status'], string> = {
+      pending: 'Pendente',
+      approved: 'Aprovado',
+      rejected: 'Rejeitado',
+    };
+
+    const cfpList = document.getElementById('cfp-list')!;
+    const newsletterList = document.getElementById('newsletter-list')!;
+    const tabs = document.querySelectorAll<HTMLButtonElement>('.admin-filter-tab');
+    const form = document.getElementById('mailing-form') as HTMLFormElement;
+    const selectionSummary = document.getElementById('selection-summary')!;
+
+    let submissions: Submission[] = [];
+    let subscribers: Subscriber[] = [];
+    let currentFilter: 'pending' | 'approved' | 'rejected' | 'all' = 'approved';
+    const selected = new Map<string, string>(); // id -> email
+
+    function updateSummary() {
+      const n = selected.size;
+      selectionSummary.textContent =
+        n === 0 ? 'Nenhum destinatário selecionado.' : `${n} destinatário${n > 1 ? 's' : ''} selecionado${n > 1 ? 's' : ''}.`;
+    }
+
+    function renderList(container: HTMLElement, recipients: Recipient[], emptyMessage: string) {
+      if (recipients.length === 0) {
+        container.innerHTML = `<p class="admin-empty-state">${emptyMessage}</p>`;
+        return;
+      }
+
+      container.innerHTML = recipients
+        .map(
+          (r) => `
+        <article class="submission-card" data-id="${r.id}">
+          <label class="submission-summary" style="cursor: pointer;">
+            <input type="checkbox" data-select="${r.id}" data-email="${escapeHtml(r.email)}" ${selected.has(r.id) ? 'checked' : ''} style="margin-right: 0.75rem;" />
+            <div class="submission-summary-main">
+              <strong>${escapeHtml(r.label)}</strong>
+              <span class="submission-talk-title">${escapeHtml(r.email)}</span>
+            </div>
+            <div class="submission-summary-meta">
+              <span class="submission-badge ${r.badgeClass}">${escapeHtml(r.badge)}</span>
+            </div>
+          </label>
+        </article>
+      `,
+        )
+        .join('');
+
+      container.querySelectorAll<HTMLInputElement>('[data-select]').forEach((checkbox) => {
+        checkbox.addEventListener('change', () => {
+          const id = checkbox.dataset.select!;
+          if (checkbox.checked) selected.set(id, checkbox.dataset.email!);
+          else selected.delete(id);
+          updateSummary();
+        });
+      });
+    }
+
+    function renderCfp() {
+      const filtered =
+        currentFilter === 'all' ? submissions : submissions.filter((s) => s.status === currentFilter);
+
+      renderList(
+        cfpList,
+        filtered.map((s) => ({
+          id: `cfp:${s.id}`,
+          email: s.email,
+          label: s.name,
+          badge: STATUS_LABEL[s.status],
+          badgeClass: `status-${s.status}`,
+        })),
+        'Nenhum candidato nesse filtro.',
+      );
+    }
+
+    function renderNewsletter() {
+      renderList(
+        newsletterList,
+        subscribers.map((s) => ({
+          id: `news:${s.id}`,
+          email: s.email,
+          label: s.email,
+          badge: 'Newsletter',
+          badgeClass: 'level',
+        })),
+        'Ninguém inscrito na newsletter ainda.',
+      );
+    }
+
+    tabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        tabs.forEach((t) => t.classList.remove('active'));
+        tab.classList.add('active');
+        currentFilter = tab.dataset.status as typeof currentFilter;
+        renderCfp();
+      });
+    });
+
+    async function load() {
+      const [cfpResult, newsletterResult] = await Promise.all([
+        supabase.from('speaker_submissions').select('id, name, email, status').order('created_at', { ascending: false }),
+        supabase.from('newsletter_subscribers').select('id, email, created_at').order('created_at', { ascending: false }),
+      ]);
+
+      if (cfpResult.error || !cfpResult.data) {
+        cfpList.innerHTML = '<p class="admin-empty-state">Não foi possível carregar os candidatos agora.</p>';
+      } else {
+        submissions = cfpResult.data as Submission[];
+        renderCfp();
+      }
+
+      if (newsletterResult.error || !newsletterResult.data) {
+        newsletterList.innerHTML = '<p class="admin-empty-state">Não foi possível carregar os inscritos agora.</p>';
+      } else {
+        subscribers = newsletterResult.data as Subscriber[];
+        renderNewsletter();
+      }
+    }
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+
+      if (selected.size === 0) {
+        alert('Selecione pelo menos um destinatário antes de abrir o Gmail.');
+        return;
+      }
+
+      const data = new FormData(form);
+      const subject = String(data.get('subject') || '');
+      const body = String(data.get('body') || '');
+      const bcc = Array.from(new Set(selected.values())).join(',');
+
+      if (!confirm(`Abrir o Gmail com ${selected.size} destinatário(s) em cópia oculta?`)) {
+        return;
+      }
+
+      const gmailUrl = new URL('https://mail.google.com/mail/?view=cm&fs=1&tf=1');
+      gmailUrl.searchParams.set('bcc', bcc);
+      gmailUrl.searchParams.set('su', subject);
+      gmailUrl.searchParams.set('body', body);
+      window.open(gmailUrl.toString(), '_blank', 'noopener');
+    });
+
+    load();
+  </script>
+</AdminLayout>

@@ -1,0 +1,187 @@
+---
+// Layout das páginas internas (/admin/*). Sem header/footer públicos, sem
+// tradução automática — é uma ferramenta pra quem organiza o grupo, não pra
+// visitante. Protege o acesso no navegador: se não houver sessão do Supabase
+// Auth, redireciona pro login antes de renderizar qualquer dado.
+import { site } from '../data/site.config';
+import '../styles/global.css';
+
+const { title = 'Painel' } = Astro.props;
+
+const menu = [
+  {
+    href: '/admin/palestrantes',
+    label: 'Palestrantes',
+    enabled: true,
+    icon: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" x2="12" y1="19" y2="22"></line>',
+  },
+  {
+    href: '/admin/eventos',
+    label: 'Eventos',
+    enabled: true,
+    icon: '<rect width="18" height="18" x="3" y="4" rx="2" ry="2"></rect><line x1="16" x2="16" y1="2" y2="6"></line><line x1="8" x2="8" y1="2" y2="6"></line><line x1="3" x2="21" y1="10" y2="10"></line>',
+  },
+  {
+    href: '/admin/mailing',
+    label: 'Mailing',
+    enabled: true,
+    icon: '<rect width="20" height="16" x="2" y="4" rx="2"></rect><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>',
+  },
+  {
+    href: '/admin/campanhas',
+    label: 'Campanhas',
+    enabled: true,
+    icon: '<path d="m3 11 18-5v12L3 14v-3z"></path><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"></path>',
+  },
+  {
+    href: '/admin/dashboard',
+    label: 'Dashboard',
+    enabled: true,
+    icon: '<rect width="7" height="9" x="3" y="3" rx="1"></rect><rect width="7" height="5" x="14" y="3" rx="1"></rect><rect width="7" height="9" x="14" y="12" rx="1"></rect><rect width="7" height="5" x="3" y="16" rx="1"></rect>',
+  },
+];
+
+const currentPath = Astro.url.pathname;
+---
+
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="icon" href="/favicon.png" type="image/png" />
+    <title>{title} · Painel {site.shortName}</title>
+    <script is:inline>
+      (function () {
+        var saved = localStorage.getItem('theme');
+        var theme = saved === 'light' || saved === 'dark' ? saved : 'light';
+        document.documentElement.dataset.theme = theme;
+      })();
+    </script>
+  </head>
+  <body class="admin-body">
+    <div class="admin-shell">
+      <aside class="admin-sidebar">
+        <div class="admin-brand">{site.shortName}<span>Painel interno</span></div>
+        <nav class="admin-nav">
+          {
+            menu.map((item) =>
+              item.enabled ? (
+                <a href={item.href} class:list={['admin-nav-link', { active: currentPath === item.href }]}>
+                  <svg
+                    class="admin-nav-icon"
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    set:html={item.icon}
+                  />
+                  {item.label}
+                </a>
+              ) : (
+                <span class="admin-nav-link disabled" title="Em breve">
+                  <svg
+                    class="admin-nav-icon"
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    set:html={item.icon}
+                  />
+                  {item.label}
+                </span>
+              ),
+            )
+          }
+        </nav>
+        <div class="admin-sidebar-footer">
+          <a href="/admin/perfil" id="admin-user-card" class:list={['admin-user-card', { active: currentPath === '/admin/perfil' }]}>
+            <span class="admin-user-avatar" id="admin-user-avatar">🙂</span>
+            <span class="admin-user-text">
+              <span class="admin-user-name" id="admin-user-name">Minha conta</span>
+              <span class="admin-user-email" id="admin-user-email"></span>
+            </span>
+          </a>
+          <div class="admin-sidebar-actions">
+            <button id="admin-theme-toggle" class="theme-toggle" type="button" aria-label="Alternar tema">
+              <svg class="icon-sun" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path></svg>
+              <svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>
+            </button>
+            <button id="admin-logout" class="button secondary admin-logout-button" type="button">Sair</button>
+          </div>
+        </div>
+      </aside>
+      <main class="admin-main">
+        <slot />
+      </main>
+    </div>
+
+    <script>
+      import { supabase } from '../lib/supabase';
+
+      const toggle = document.getElementById('admin-theme-toggle');
+      toggle?.addEventListener('click', () => {
+        const current = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+        const next = current === 'light' ? 'dark' : 'light';
+        document.documentElement.dataset.theme = next;
+        localStorage.setItem('theme', next);
+      });
+
+      document.getElementById('admin-logout')?.addEventListener('click', () => {
+        // Redirect happens in onAuthStateChange below, once signOut() actually
+        // clears the session — avoids a race between two redirects.
+        supabase.auth.signOut();
+      });
+
+      (async () => {
+        const { data } = await supabase.auth.getSession();
+        if (!data.session) {
+          window.location.href = '/admin/login';
+          return;
+        }
+
+        const user = data.session.user;
+
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('display_name, avatar_emoji, is_admin')
+          .eq('id', user.id)
+          .maybeSingle();
+
+        // A checagem de verdade é a RLS (profiles.is_admin, via policies no
+        // schema.sql) — isto aqui só evita mostrar a casca do painel pra
+        // quem não é admin antes de qualquer chamada à API falhar sozinha.
+        if (!profile?.is_admin) {
+          await supabase.auth.signOut();
+          window.location.href = '/admin/login';
+          return;
+        }
+
+        const emailEl = document.getElementById('admin-user-email');
+        if (emailEl) emailEl.textContent = user.email ?? '';
+
+        const nameEl = document.getElementById('admin-user-name');
+        const avatarEl = document.getElementById('admin-user-avatar');
+        if (nameEl) nameEl.textContent = profile?.display_name || user.email || 'Minha conta';
+        if (avatarEl && profile?.avatar_emoji) avatarEl.textContent = profile.avatar_emoji;
+      })();
+
+      supabase.auth.onAuthStateChange((event) => {
+        if (event === 'SIGNED_OUT') {
+          window.location.href = '/admin/login';
+        }
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,182 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+
+const AVATAR_OPTIONS = ['🙂', '🦾', '🚀', '☁️', '🧠', '🐘', '🦊', '🌵', '🎧', '🛠️', '📡', '🔥'];
+---
+
+<AdminLayout title="Perfil">
+  <div class="admin-header">
+    <div>
+      <p class="kicker">PERFIL</p>
+      <h1>Minha conta</h1>
+    </div>
+  </div>
+
+  <p class="admin-subtitle">
+    Nome e avatar aparecem no menu do painel. A troca de senha vale só pra
+    esta conta — o e-mail de login não muda por aqui.
+  </p>
+
+  <div id="profile-content">
+    <p class="admin-loading">Carregando perfil…</p>
+  </div>
+
+  <template id="avatar-options-template">
+    {AVATAR_OPTIONS.map((emoji) => <button type="button" class="avatar-option" data-avatar={emoji}>{emoji}</button>)}
+  </template>
+
+  <script>
+    import { supabase } from '../../lib/supabase';
+    import { escapeHtml } from '../../lib/escape-html';
+
+    type Profile = { id: string; display_name: string | null; avatar_emoji: string };
+
+    const content = document.getElementById('profile-content')!;
+    const avatarTemplate = document.getElementById('avatar-options-template') as HTMLTemplateElement;
+
+    function render(email: string, profile: Profile) {
+      content.innerHTML = `
+        <form id="profile-form" class="admin-form">
+          <div class="form-grid">
+            <div class="field full">
+              <label for="email">E-mail</label>
+              <input id="email" type="email" value="${escapeHtml(email)}" disabled />
+            </div>
+            <div class="field full">
+              <label for="display_name">Nome de exibição</label>
+              <input id="display_name" name="display_name" maxlength="80" placeholder="Como quer aparecer no painel" value="${escapeHtml(profile.display_name ?? '')}" />
+            </div>
+            <div class="field full">
+              <label>Avatar</label>
+              <div class="avatar-picker" id="avatar-picker"></div>
+            </div>
+          </div>
+          <div class="submission-actions">
+            <button class="button primary" type="submit">Salvar perfil</button>
+          </div>
+          <p class="form-status" id="profile-form-status" role="status"></p>
+        </form>
+
+        <form id="password-form" class="admin-form" style="margin-top: 2rem;">
+          <h2 class="mailing-section-title" style="margin-top: 0;">Trocar senha</h2>
+          <div class="form-grid">
+            <div class="field full">
+              <label for="new_password">Nova senha <span>*</span></label>
+              <input id="new_password" name="new_password" type="password" minlength="6" required autocomplete="new-password" />
+            </div>
+            <div class="field full">
+              <label for="confirm_password">Confirmar nova senha <span>*</span></label>
+              <input id="confirm_password" name="confirm_password" type="password" minlength="6" required autocomplete="new-password" />
+            </div>
+          </div>
+          <div class="submission-actions">
+            <button class="button primary" type="submit">Atualizar senha</button>
+          </div>
+          <p class="form-status" id="password-form-status" role="status"></p>
+        </form>
+      `;
+
+      let selectedAvatar = profile.avatar_emoji;
+      const picker = document.getElementById('avatar-picker')!;
+      picker.appendChild(avatarTemplate.content.cloneNode(true));
+
+      function paintSelection() {
+        picker.querySelectorAll<HTMLButtonElement>('.avatar-option').forEach((btn) => {
+          btn.classList.toggle('selected', btn.dataset.avatar === selectedAvatar);
+        });
+      }
+      paintSelection();
+
+      picker.querySelectorAll<HTMLButtonElement>('.avatar-option').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          selectedAvatar = btn.dataset.avatar!;
+          paintSelection();
+        });
+      });
+
+      const profileForm = document.getElementById('profile-form') as HTMLFormElement;
+      const profileStatus = document.getElementById('profile-form-status') as HTMLParagraphElement;
+
+      profileForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const submitButton = profileForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+        submitButton.disabled = true;
+        profileStatus.textContent = '';
+        profileStatus.className = 'form-status';
+
+        const displayName = (document.getElementById('display_name') as HTMLInputElement).value.trim();
+
+        const { error } = await supabase.from('profiles').upsert({
+          id: profile.id,
+          display_name: displayName || null,
+          avatar_emoji: selectedAvatar,
+          updated_at: new Date().toISOString(),
+        });
+
+        submitButton.disabled = false;
+
+        if (error) {
+          profileStatus.textContent = 'Não deu pra salvar agora. Tenta de novo.';
+          profileStatus.classList.add('error');
+          return;
+        }
+
+        profileStatus.textContent = 'Perfil atualizado.';
+        profileStatus.classList.add('success');
+      });
+
+      const passwordForm = document.getElementById('password-form') as HTMLFormElement;
+      const passwordStatus = document.getElementById('password-form-status') as HTMLParagraphElement;
+
+      passwordForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const submitButton = passwordForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+        passwordStatus.textContent = '';
+        passwordStatus.className = 'form-status';
+
+        const newPassword = (document.getElementById('new_password') as HTMLInputElement).value;
+        const confirmPassword = (document.getElementById('confirm_password') as HTMLInputElement).value;
+
+        if (newPassword !== confirmPassword) {
+          passwordStatus.textContent = 'As senhas não são iguais.';
+          passwordStatus.classList.add('error');
+          return;
+        }
+
+        submitButton.disabled = true;
+        const { error } = await supabase.auth.updateUser({ password: newPassword });
+        submitButton.disabled = false;
+
+        if (error) {
+          passwordStatus.textContent = 'Não deu pra trocar a senha agora. Tenta de novo.';
+          passwordStatus.classList.add('error');
+          return;
+        }
+
+        passwordForm.reset();
+        passwordStatus.textContent = 'Senha atualizada.';
+        passwordStatus.classList.add('success');
+      });
+    }
+
+    async function load() {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (!user) return;
+
+      const { data: existing } = await supabase.from('profiles').select('*').eq('id', user.id).maybeSingle();
+
+      const profile: Profile = existing ?? { id: user.id, display_name: null, avatar_emoji: '🙂' };
+
+      if (!existing) {
+        await supabase.from('profiles').upsert(profile);
+      }
+
+      render(user.email ?? '', profile);
+    }
+
+    load();
+  </script>
+</AdminLayout>

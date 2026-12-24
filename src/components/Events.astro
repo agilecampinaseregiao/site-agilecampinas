@@ -1,0 +1,190 @@
+---
+import { site } from '../data/site.config';
+---
+
+<section class="section wrap" id="eventos">
+  <div class="section-heading">
+    <p class="kicker">PRÓXIMOS ENCONTROS</p>
+    <h2>Eventos na Sympla</h2>
+  </div>
+
+  <div id="events-content" data-sympla-url={site.sympla.producerUrl}>
+    <div class="events-empty">
+      <p>Carregando os próximos eventos…</p>
+    </div>
+  </div>
+</section>
+
+<script>
+  import { supabase } from '../lib/supabase';
+
+  const container = document.getElementById('events-content');
+  const symplaProducerUrl = container.dataset.symplaUrl;
+
+  const dateFormatter = new Intl.DateTimeFormat('pt-BR', {
+    day: '2-digit',
+    month: 'long',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+  function renderEmpty(message) {
+    container.innerHTML = '';
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'events-empty';
+
+    const p1 = document.createElement('p');
+    p1.textContent = message;
+    wrapper.appendChild(p1);
+
+    const p2 = document.createElement('p');
+    p2.append('Enquanto isso, acompanhe tudo direto no ');
+    const link = document.createElement('a');
+    link.href = symplaProducerUrl;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.textContent = 'nossa página na Sympla';
+    p2.append(link, '.');
+    wrapper.appendChild(p2);
+
+    container.appendChild(wrapper);
+  }
+
+  function buildGrid(events) {
+    const grid = document.createElement('div');
+    grid.className = 'events-grid';
+
+    for (const event of events) {
+      const card = document.createElement('a');
+      card.className = 'event-card';
+      card.href = event.eventUrl;
+      card.target = '_blank';
+      card.rel = 'noopener';
+
+      if (event.photoUrl) {
+        const photo = document.createElement('img');
+        photo.className = 'event-photo';
+        photo.src = event.photoUrl;
+        photo.alt = '';
+        photo.loading = 'lazy';
+        card.appendChild(photo);
+      }
+
+      const body = document.createElement('div');
+      body.className = 'event-card-body';
+
+      const date = document.createElement('p');
+      date.className = 'event-date';
+      date.textContent = event.dateTime ? dateFormatter.format(new Date(event.dateTime)) : '';
+      body.appendChild(date);
+
+      const title = document.createElement('h3');
+      title.textContent = event.title;
+      body.appendChild(title);
+
+      if (event.venueName) {
+        const venue = document.createElement('p');
+        venue.textContent =
+          event.source && event.source !== 'Sympla'
+            ? `${event.venueName} · via ${event.source}`
+            : event.venueName;
+        body.appendChild(venue);
+      } else if (event.source && event.source !== 'Sympla') {
+        const venue = document.createElement('p');
+        venue.textContent = `via ${event.source}`;
+        body.appendChild(venue);
+      }
+
+      card.appendChild(body);
+      grid.appendChild(card);
+    }
+
+    return grid;
+  }
+
+  function buildSection(heading, events) {
+    const section = document.createElement('div');
+    section.className = 'events-subsection';
+
+    const title = document.createElement('h3');
+    title.className = 'events-subheading';
+    title.textContent = heading;
+    section.appendChild(title);
+
+    section.appendChild(buildGrid(events));
+
+    return section;
+  }
+
+  function renderSplit(upcoming, past) {
+    container.innerHTML = '';
+
+    if (upcoming.length > 0) {
+      container.appendChild(buildSection('Próximos encontros', upcoming));
+    } else {
+      const note = document.createElement('p');
+      note.className = 'events-note';
+      note.textContent = 'Nenhum evento marcado no momento.';
+      container.appendChild(note);
+    }
+
+    if (past.length > 0) {
+      const divider = document.createElement('hr');
+      divider.className = 'events-divider';
+      container.appendChild(divider);
+
+      container.appendChild(buildSection('Já aconteceu', past));
+    }
+  }
+
+  function mapManualEvent(row) {
+    return {
+      title: row.title,
+      eventUrl: row.event_url,
+      dateTime: row.date_time,
+      venueName: row.venue_name,
+      photoUrl: row.photo_url,
+      source: row.source,
+    };
+  }
+
+  async function load() {
+    try {
+      const [{ data, error }, manualResult] = await Promise.all([
+        supabase.from('group_content').select('events').eq('id', 'main').maybeSingle(),
+        supabase.from('manual_events').select('*'),
+      ]);
+
+      if (error || !data) {
+        renderEmpty('Ainda não temos eventos sincronizados aqui.');
+        return;
+      }
+
+      const now = Date.now();
+      const manualEvents = (manualResult.data ?? []).map(mapManualEvent);
+      const manualUpcoming = manualEvents.filter((e) => new Date(e.dateTime).getTime() >= now);
+      const manualPast = manualEvents.filter((e) => new Date(e.dateTime).getTime() < now);
+
+      const upcoming = [...(data.events?.upcoming ?? []), ...manualUpcoming].sort(
+        (a, b) => new Date(a.dateTime).getTime() - new Date(b.dateTime).getTime(),
+      );
+      const past = [...(data.events?.past ?? []), ...manualPast].sort(
+        (a, b) => new Date(b.dateTime).getTime() - new Date(a.dateTime).getTime(),
+      );
+
+      if (upcoming.length === 0 && past.length === 0) {
+        renderEmpty('Nenhum evento no momento.');
+        return;
+      }
+
+      renderSplit(upcoming, past);
+    } catch {
+      renderEmpty('Não foi possível carregar os eventos agora.');
+    } finally {
+      window.__ugRetranslate?.();
+    }
+  }
+
+  load();
+</script>

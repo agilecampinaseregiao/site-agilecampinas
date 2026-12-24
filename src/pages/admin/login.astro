@@ -1,0 +1,80 @@
+---
+import { site } from '../../data/site.config';
+import '../../styles/global.css';
+---
+
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="icon" href="/favicon.png" type="image/png" />
+    <title>Entrar · Painel {site.shortName}</title>
+    <script is:inline>
+      (function () {
+        var saved = localStorage.getItem('theme');
+        var theme = saved === 'light' || saved === 'dark' ? saved : 'light';
+        document.documentElement.dataset.theme = theme;
+      })();
+    </script>
+  </head>
+  <body class="admin-login-body">
+    <main class="admin-login-card">
+      <p class="kicker">PAINEL INTERNO</p>
+      <h1>Entrar</h1>
+      <p>Acesso restrito à liderança do grupo.</p>
+
+      <form id="login-form">
+        <div class="field">
+          <label for="email">E-mail</label>
+          <input id="email" name="email" type="email" required autocomplete="email" />
+        </div>
+        <div class="field">
+          <label for="password">Senha</label>
+          <input id="password" name="password" type="password" required autocomplete="current-password" />
+        </div>
+        <button class="button primary submit-button" type="submit">Entrar</button>
+        <p class="form-status" id="login-status" role="status"></p>
+      </form>
+    </main>
+
+    <script>
+      import { supabase } from '../../lib/supabase';
+
+      (async () => {
+        const { data } = await supabase.auth.getSession();
+        if (data.session) {
+          window.location.href = '/admin/dashboard';
+        }
+      })();
+
+      const form = document.getElementById('login-form') as HTMLFormElement;
+      const status = document.getElementById('login-status') as HTMLParagraphElement;
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const data = new FormData(form);
+        const submitButton = form.querySelector<HTMLButtonElement>('.submit-button')!;
+
+        submitButton.disabled = true;
+        status.textContent = '';
+        status.className = 'form-status';
+
+        const { error } = await supabase.auth.signInWithPassword({
+          email: String(data.get('email')),
+          password: String(data.get('password')),
+        });
+
+        if (error) {
+          status.textContent = 'E-mail ou senha incorretos.';
+          status.classList.add('error');
+          submitButton.disabled = false;
+          return;
+        }
+
+        window.location.href = '/admin/dashboard';
+      });
+    </script>
+  </body>
+</html>

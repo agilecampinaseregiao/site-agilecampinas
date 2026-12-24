@@ -1,0 +1,56 @@
+---
+import { site } from '../data/site.config';
+---
+
+<section class="section wrap" id="historia">
+  <div class="section-heading">
+    <p class="kicker">NOSSA HISTÓRIA</p>
+    <h2>Quem somos</h2>
+  </div>
+  <div class="history-card" id="history-content">
+    {site.history.map((paragraph) => <p>{paragraph}</p>)}
+  </div>
+</section>
+
+<script>
+  import { supabase } from '../lib/supabase';
+
+  const container = document.getElementById('history-content');
+
+  async function load() {
+    try {
+      const { data, error } = await supabase
+        .from('group_content')
+        .select('about_text')
+        .eq('id', 'main')
+        .maybeSingle();
+
+      if (error || !data?.about_text) {
+        // Mantém o texto fixo de site.config.ts já renderizado.
+        return;
+      }
+
+      const paragraphs = data.about_text
+        .split(/\n{2,}/)
+        .map((p) => p.trim())
+        .filter(Boolean);
+
+      if (paragraphs.length === 0) {
+        return;
+      }
+
+      container.innerHTML = '';
+      for (const text of paragraphs) {
+        const p = document.createElement('p');
+        p.textContent = text;
+        container.appendChild(p);
+      }
+
+      window.__ugRetranslate?.();
+    } catch {
+      // Falha de rede: mantém o texto fixo já renderizado.
+    }
+  }
+
+  load();
+</script>

@@ -1,0 +1,14 @@
+---
+import { site } from '../data/site.config';
+
+const year = new Date().getFullYear();
+---
+
+<footer class="wrap footer">
+  <span>© {year} {site.groupName} · Feito pela e para a comunidade.</span>
+  <div class="footer-social">
+    <a href={site.social.instagram} target="_blank" rel="noopener">Instagram</a>
+    <a href={site.social.linkedin} target="_blank" rel="noopener">LinkedIn</a>
+    <a href="#inicio">Voltar ao topo ↑</a>
+  </div>
+</footer>

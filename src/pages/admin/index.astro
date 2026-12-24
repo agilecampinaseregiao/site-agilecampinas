@@ -1,0 +1,26 @@
+---
+import { site } from '../../data/site.config';
+import '../../styles/global.css';
+---
+
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="icon" href="/favicon.png" type="image/png" />
+    <title>Painel {site.shortName}</title>
+  </head>
+  <body>
+    <p class="wrap" style="padding-block: 2rem;">Carregando…</p>
+    <script>
+      import { supabase } from '../../lib/supabase';
+
+      (async () => {
+        const { data } = await supabase.auth.getSession();
+        window.location.href = data.session ? '/admin/dashboard' : '/admin/login';
+      })();
+    </script>
+  </body>
+</html>

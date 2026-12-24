@@ -1,0 +1,223 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+---
+
+<AdminLayout title="Palestrantes">
+  <div class="admin-header">
+    <div>
+      <p class="kicker">CALL FOR PAPERS</p>
+      <h1>Palestrantes</h1>
+    </div>
+  </div>
+
+  <div class="admin-filter-tabs" role="tablist">
+    <button class="admin-filter-tab active" data-status="pending" type="button">Pendentes</button>
+    <button class="admin-filter-tab" data-status="approved" type="button">Aprovados</button>
+    <button class="admin-filter-tab" data-status="rejected" type="button">Rejeitados</button>
+    <button class="admin-filter-tab" data-status="all" type="button">Todos</button>
+  </div>
+
+  <div id="submissions-list" class="submissions-list">
+    <p class="admin-loading">Carregando propostas…</p>
+  </div>
+
+  <script>
+    import { supabase } from '../../lib/supabase';
+    import { escapeHtml } from '../../lib/escape-html';
+
+    type Submission = {
+      id: string;
+      created_at: string;
+      name: string;
+      email: string;
+      city: string | null;
+      whatsapp: string | null;
+      bio: string | null;
+      talk_title: string;
+      abstract: string;
+      level: string;
+      format: string | null;
+      already_presented: boolean;
+      consent: boolean;
+      status: 'pending' | 'approved' | 'rejected';
+      review_notes: string | null;
+      reviewed_at: string | null;
+    };
+
+    const LEVEL_LABEL: Record<string, string> = {
+      iniciante: 'Iniciante',
+      intermediario: 'Intermediário',
+      avancado: 'Avançado',
+    };
+
+    const STATUS_LABEL: Record<Submission['status'], string> = {
+      pending: 'Pendente',
+      approved: 'Aprovado',
+      rejected: 'Rejeitado',
+    };
+
+    const list = document.getElementById('submissions-list')!;
+    const tabs = document.querySelectorAll<HTMLButtonElement>('.admin-filter-tab');
+
+    let submissions: Submission[] = [];
+    let currentFilter: 'pending' | 'approved' | 'rejected' | 'all' = 'pending';
+    let expandedId: string | null = null;
+
+    function formatDate(iso: string) {
+      return new Date(iso).toLocaleDateString('pt-BR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+      });
+    }
+
+    function renderCard(submission: Submission): string {
+      const isExpanded = expandedId === submission.id;
+      const notes = submission.review_notes ?? '';
+
+      return `
+        <article class="submission-card ${isExpanded ? 'expanded' : ''}" data-id="${submission.id}">
+          <button class="submission-summary" type="button" data-toggle="${submission.id}">
+            <div class="submission-summary-main">
+              <strong>${escapeHtml(submission.name)}</strong>
+              <span class="submission-talk-title">${escapeHtml(submission.talk_title)}</span>
+            </div>
+            <div class="submission-summary-meta">
+              <span class="submission-badge level">${escapeHtml(LEVEL_LABEL[submission.level] ?? submission.level)}</span>
+              <span class="submission-badge status-${submission.status}">${STATUS_LABEL[submission.status]}</span>
+              <span class="submission-date">${formatDate(submission.created_at)}</span>
+            </div>
+          </button>
+          ${
+            isExpanded
+              ? `
+          <div class="submission-detail">
+            <div class="submission-detail-grid">
+              <div><span class="detail-label">E-mail</span><a href="mailto:${escapeHtml(submission.email)}">${escapeHtml(submission.email)}</a></div>
+              <div><span class="detail-label">WhatsApp</span>${submission.whatsapp ? escapeHtml(submission.whatsapp) : '—'}</div>
+              <div><span class="detail-label">Cidade</span>${submission.city ? escapeHtml(submission.city) : '—'}</div>
+              <div><span class="detail-label">Formato</span>${submission.format ? escapeHtml(submission.format) : 'Sem preferência'}</div>
+              <div><span class="detail-label">Já palestrou?</span>${submission.already_presented ? 'Sim' : 'Não, primeira vez'}</div>
+            </div>
+            ${submission.bio ? `<div class="submission-field"><span class="detail-label">Minibio</span><p>${escapeHtml(submission.bio)}</p></div>` : ''}
+            <div class="submission-field">
+              <span class="detail-label">Proposta</span>
+              <p>${escapeHtml(submission.abstract)}</p>
+            </div>
+            <div class="submission-field">
+              <label class="detail-label" for="notes-${submission.id}">Notas internas</label>
+              <textarea id="notes-${submission.id}" rows="2" data-notes="${submission.id}">${escapeHtml(notes)}</textarea>
+            </div>
+            <div class="submission-actions">
+              <button class="button primary" data-action="approved" data-id="${submission.id}" type="button">Aprovar</button>
+              <button class="button secondary" data-action="rejected" data-id="${submission.id}" type="button">Rejeitar</button>
+              <button class="button secondary" data-action="pending" data-id="${submission.id}" type="button">Marcar pendente</button>
+              <button class="button secondary" data-save-notes="${submission.id}" type="button">Salvar nota</button>
+            </div>
+          </div>
+          `
+              : ''
+          }
+        </article>
+      `;
+    }
+
+    function render() {
+      const filtered =
+        currentFilter === 'all' ? submissions : submissions.filter((s) => s.status === currentFilter);
+
+      if (filtered.length === 0) {
+        list.innerHTML = '<p class="admin-empty-state">Nenhuma proposta nesse filtro.</p>';
+        return;
+      }
+
+      list.innerHTML = filtered.map(renderCard).join('');
+      attachRowHandlers();
+    }
+
+    function attachRowHandlers() {
+      list.querySelectorAll<HTMLButtonElement>('[data-toggle]').forEach((button) => {
+        button.addEventListener('click', () => {
+          const id = button.dataset.toggle!;
+          expandedId = expandedId === id ? null : id;
+          render();
+        });
+      });
+
+      list.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          const id = button.dataset.id!;
+          const action = button.dataset.action as Submission['status'];
+          button.disabled = true;
+
+          const { error } = await supabase
+            .from('speaker_submissions')
+            .update({ status: action, reviewed_at: new Date().toISOString() })
+            .eq('id', id);
+
+          if (!error) {
+            const submission = submissions.find((s) => s.id === id);
+            if (submission) {
+              submission.status = action;
+              submission.reviewed_at = new Date().toISOString();
+            }
+            render();
+          } else {
+            button.disabled = false;
+          }
+        });
+      });
+
+      list.querySelectorAll<HTMLButtonElement>('[data-save-notes]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          const id = button.dataset.saveNotes!;
+          const textarea = list.querySelector<HTMLTextAreaElement>(`[data-notes="${id}"]`)!;
+          const originalText = button.textContent;
+          button.disabled = true;
+          button.textContent = 'Salvando…';
+
+          const { error } = await supabase
+            .from('speaker_submissions')
+            .update({ review_notes: textarea.value })
+            .eq('id', id);
+
+          const submission = submissions.find((s) => s.id === id);
+          if (!error && submission) {
+            submission.review_notes = textarea.value;
+            button.textContent = 'Salvo ✓';
+          } else {
+            button.textContent = originalText;
+          }
+          button.disabled = false;
+        });
+      });
+    }
+
+    tabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        tabs.forEach((t) => t.classList.remove('active'));
+        tab.classList.add('active');
+        currentFilter = tab.dataset.status as typeof currentFilter;
+        expandedId = null;
+        render();
+      });
+    });
+
+    async function load() {
+      const { data, error } = await supabase
+        .from('speaker_submissions')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (error || !data) {
+        list.innerHTML = '<p class="admin-empty-state">Não foi possível carregar as propostas agora.</p>';
+        return;
+      }
+
+      submissions = data as Submission[];
+      render();
+    }
+
+    load();
+  </script>
+</AdminLayout>

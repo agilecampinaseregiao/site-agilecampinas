@@ -1,0 +1,238 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+---
+
+<AdminLayout title="Eventos">
+  <div class="admin-header">
+    <div>
+      <p class="kicker">EVENTOS</p>
+      <h1>Eventos manuais</h1>
+    </div>
+    <button class="button primary" id="new-event-button" type="button">+ Novo evento</button>
+  </div>
+
+  <p class="admin-subtitle">
+    Os eventos da Sympla aparecem no site automaticamente (sincronizados 3x por
+    dia) e não são editados aqui. Use esta tela só para eventos de outras
+    redes (Eventbrite, Meetup, Instagram, etc.) ou qualquer encontro que não
+    esteja na Sympla.
+  </p>
+
+  <form id="event-form" class="admin-form" hidden>
+    <input type="hidden" name="id" />
+    <div class="form-grid">
+      <div class="field full">
+        <label for="title">Título <span>*</span></label>
+        <input id="title" name="title" required maxlength="160" />
+      </div>
+      <div class="field">
+        <label for="date_time">Data e hora <span>*</span></label>
+        <input id="date_time" name="date_time" type="datetime-local" required />
+      </div>
+      <div class="field">
+        <label for="source">Rede de origem</label>
+        <select id="source" name="source">
+          <option value="Eventbrite">Eventbrite</option>
+          <option value="Meetup">Meetup</option>
+          <option value="Instagram">Instagram</option>
+          <option value="Sympla">Sympla</option>
+          <option value="Outro" selected>Outro</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="venue_name">Local <small>(opcional)</small></label>
+        <input id="venue_name" name="venue_name" maxlength="160" placeholder="Online, endereço, etc." />
+      </div>
+      <div class="field">
+        <label for="event_url">Link do evento <small>(opcional)</small></label>
+        <input id="event_url" name="event_url" type="url" maxlength="300" placeholder="https://..." />
+      </div>
+      <div class="field full">
+        <label for="photo_url">Foto de capa (URL) <small>(opcional)</small></label>
+        <input id="photo_url" name="photo_url" type="url" maxlength="300" placeholder="https://..." />
+      </div>
+    </div>
+    <div class="submission-actions">
+      <button class="button primary" type="submit">Salvar</button>
+      <button class="button secondary" id="cancel-event-button" type="button">Cancelar</button>
+    </div>
+    <p class="form-status" id="event-form-status" role="status"></p>
+  </form>
+
+  <div id="events-list" class="submissions-list">
+    <p class="admin-loading">Carregando eventos…</p>
+  </div>
+
+  <script>
+    import { supabase } from '../../lib/supabase';
+    import { escapeHtml } from '../../lib/escape-html';
+
+    type ManualEvent = {
+      id: string;
+      title: string;
+      date_time: string;
+      event_url: string | null;
+      venue_name: string | null;
+      photo_url: string | null;
+      source: string;
+    };
+
+    const list = document.getElementById('events-list')!;
+    const form = document.getElementById('event-form') as HTMLFormElement;
+    const formStatus = document.getElementById('event-form-status') as HTMLParagraphElement;
+    const newButton = document.getElementById('new-event-button') as HTMLButtonElement;
+    const cancelButton = document.getElementById('cancel-event-button') as HTMLButtonElement;
+
+    let events: ManualEvent[] = [];
+
+    function formatDate(iso: string) {
+      return new Date(iso).toLocaleString('pt-BR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    }
+
+    function showForm() {
+      form.hidden = false;
+      newButton.hidden = true;
+    }
+
+    function hideForm() {
+      form.reset();
+      form.hidden = true;
+      newButton.hidden = false;
+      formStatus.textContent = '';
+      formStatus.className = 'form-status';
+    }
+
+    function openForEdit(event: ManualEvent) {
+      showForm();
+      (form.elements.namedItem('id') as HTMLInputElement).value = event.id;
+      (form.elements.namedItem('title') as HTMLInputElement).value = event.title;
+      (form.elements.namedItem('date_time') as HTMLInputElement).value = event.date_time.slice(0, 16);
+      (form.elements.namedItem('source') as HTMLSelectElement).value = event.source;
+      (form.elements.namedItem('venue_name') as HTMLInputElement).value = event.venue_name ?? '';
+      (form.elements.namedItem('event_url') as HTMLInputElement).value = event.event_url ?? '';
+      (form.elements.namedItem('photo_url') as HTMLInputElement).value = event.photo_url ?? '';
+    }
+
+    function render() {
+      if (events.length === 0) {
+        list.innerHTML = '<p class="admin-empty-state">Nenhum evento manual cadastrado ainda.</p>';
+        return;
+      }
+
+      const sorted = [...events].sort(
+        (a, b) => new Date(b.date_time).getTime() - new Date(a.date_time).getTime(),
+      );
+
+      list.innerHTML = sorted
+        .map(
+          (event) => `
+        <article class="submission-card" data-id="${event.id}">
+          <div class="submission-summary">
+            <div class="submission-summary-main">
+              <strong>${escapeHtml(event.title)}</strong>
+              <span class="submission-talk-title">${event.venue_name ? escapeHtml(event.venue_name) : ''}</span>
+            </div>
+            <div class="submission-summary-meta">
+              <span class="submission-badge level">${escapeHtml(event.source)}</span>
+              <span class="submission-date">${formatDate(event.date_time)}</span>
+            </div>
+          </div>
+          <div class="submission-detail" style="border-top: 1px solid var(--border); padding-top: 1rem;">
+            <div class="submission-actions">
+              <button class="button secondary" data-edit="${event.id}" type="button">Editar</button>
+              <button class="button secondary" data-delete="${event.id}" type="button">Excluir</button>
+            </div>
+          </div>
+        </article>
+      `,
+        )
+        .join('');
+
+      list.querySelectorAll<HTMLButtonElement>('[data-edit]').forEach((button) => {
+        button.addEventListener('click', () => {
+          const event = events.find((e) => e.id === button.dataset.edit);
+          if (event) openForEdit(event);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+      });
+
+      list.querySelectorAll<HTMLButtonElement>('[data-delete]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          if (!confirm('Excluir este evento manual?')) return;
+          button.disabled = true;
+          const { error } = await supabase.from('manual_events').delete().eq('id', button.dataset.delete);
+          if (!error) {
+            events = events.filter((e) => e.id !== button.dataset.delete);
+            render();
+          } else {
+            button.disabled = false;
+          }
+        });
+      });
+    }
+
+    async function load() {
+      const { data, error } = await supabase
+        .from('manual_events')
+        .select('*')
+        .order('date_time', { ascending: false });
+
+      if (error || !data) {
+        list.innerHTML = '<p class="admin-empty-state">Não foi possível carregar os eventos agora.</p>';
+        return;
+      }
+
+      events = data as ManualEvent[];
+      render();
+    }
+
+    newButton.addEventListener('click', () => {
+      (form.elements.namedItem('id') as HTMLInputElement).value = '';
+      showForm();
+    });
+
+    cancelButton.addEventListener('click', hideForm);
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const data = new FormData(form);
+      const id = String(data.get('id') || '');
+      const submitButton = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      submitButton.disabled = true;
+      formStatus.textContent = '';
+      formStatus.className = 'form-status';
+
+      const payload = {
+        title: String(data.get('title')),
+        date_time: new Date(String(data.get('date_time'))).toISOString(),
+        source: String(data.get('source')),
+        venue_name: String(data.get('venue_name') || '') || null,
+        event_url: String(data.get('event_url') || '') || null,
+        photo_url: String(data.get('photo_url') || '') || null,
+      };
+
+      const { error } = id
+        ? await supabase.from('manual_events').update(payload).eq('id', id)
+        : await supabase.from('manual_events').insert(payload);
+
+      submitButton.disabled = false;
+
+      if (error) {
+        formStatus.textContent = 'Algo deu errado ao salvar. Tenta de novo.';
+        formStatus.classList.add('error');
+        return;
+      }
+
+      hideForm();
+      load();
+    });
+
+    load();
+  </script>
+</AdminLayout>

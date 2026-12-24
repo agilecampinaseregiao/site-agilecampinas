@@ -1,0 +1,159 @@
+---
+import { site } from '../data/site.config';
+---
+
+<section class="section wrap submission-section" id="call-for-papers">
+  <div class="section-heading">
+    <p class="kicker">CALL FOR PAPERS · SEMPRE ABERTO</p>
+    <h2>Quer palestrar com a gente?</h2>
+    <p>
+      Não precisa ter tudo pronto. Conta a tua ideia — a gente entra em contato
+      para combinar os próximos passos.
+    </p>
+  </div>
+
+  <form class="paper-form" id="paper-form" aria-label="Inscrição de palestra">
+    <fieldset>
+      <legend>Sobre você</legend>
+      <div class="form-grid">
+        <div class="field">
+          <label for="name">Nome <span>*</span></label>
+          <input id="name" name="name" autocomplete="name" required minlength="2" maxlength="100" />
+        </div>
+        <div class="field">
+          <label for="email">E-mail <span>*</span></label>
+          <input id="email" name="email" type="email" autocomplete="email" required maxlength="254" />
+        </div>
+        <div class="field">
+          <label for="city">Cidade <small>(opcional)</small></label>
+          <input id="city" name="city" autocomplete="address-level2" maxlength="100" />
+        </div>
+        <div class="field">
+          <label for="whatsapp">WhatsApp <small>(opcional)</small></label>
+          <input id="whatsapp" name="whatsapp" type="tel" maxlength="25" placeholder="(19) 99999-9999" />
+        </div>
+        <div class="field full">
+          <label for="bio">Minibio <small>(opcional)</small></label>
+          <textarea id="bio" name="bio" rows="2" maxlength="1000"></textarea>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Sobre a palestra</legend>
+      <div class="form-grid">
+        <div class="field full">
+          <label for="talk_title">Título da palestra <span>*</span></label>
+          <input id="talk_title" name="talk_title" required minlength="5" maxlength="160" />
+        </div>
+        <div class="field full">
+          <label for="abstract">O que você quer compartilhar? <span>*</span></label>
+          <textarea id="abstract" name="abstract" rows="4" required minlength="20" maxlength="3000"></textarea>
+        </div>
+        <div class="field">
+          <label for="level">Nível técnico <span>*</span></label>
+          <select id="level" name="level" required>
+            <option value="">Selecione</option>
+            <option value="iniciante">Iniciante</option>
+            <option value="intermediario">Intermediário</option>
+            <option value="avancado">Avançado</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="format">Formato preferido <small>(opcional)</small></label>
+          <select id="format" name="format">
+            <option value="">Sem preferência</option>
+            <option value="presencial">Presencial</option>
+            <option value="online">Online</option>
+          </select>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Sua experiência</legend>
+      <fieldset class="radio-field">
+        <legend>Você já palestrou alguma vez? <span>*</span></legend>
+        <div class="radio-options">
+          <label><input type="radio" name="already_presented" value="sim" required /> Sim</label>
+          <label><input type="radio" name="already_presented" value="nao" required /> Não, será minha primeira vez</label>
+        </div>
+      </fieldset>
+    </fieldset>
+
+    <div class="honeypot" aria-hidden="true">
+      <label for="website">Website</label>
+      <input id="website" name="website" tabindex="-1" autocomplete="off" />
+    </div>
+
+    <label class="consent">
+      <input type="checkbox" name="consent" required />
+      <span>
+        Autorizo o {site.groupName} a usar estes dados para avaliar minha proposta e entrar em
+        contato sobre a palestra.
+      </span>
+    </label>
+
+    <button class="button primary submit-button" type="submit">Enviar minha proposta</button>
+    <p class="form-status" id="form-status" role="status"></p>
+  </form>
+</section>
+
+<script>
+  import { supabase } from '../lib/supabase';
+
+  const form = document.getElementById('paper-form') as HTMLFormElement;
+  const status = document.getElementById('form-status') as HTMLParagraphElement;
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+
+    const data = new FormData(form);
+
+    // Honeypot: se um bot preencheu o campo "website", ignora silenciosamente.
+    if (data.get('website')) {
+      return;
+    }
+
+    const submitButton = form.querySelector<HTMLButtonElement>('.submit-button')!;
+    const originalButtonText = submitButton.textContent;
+    submitButton.disabled = true;
+    submitButton.textContent = 'Enviando...';
+    status.textContent = '';
+    status.className = 'form-status';
+
+    const payload = {
+      name: data.get('name'),
+      email: data.get('email'),
+      city: data.get('city') || null,
+      whatsapp: data.get('whatsapp') || null,
+      bio: data.get('bio') || null,
+      talk_title: data.get('talk_title'),
+      abstract: data.get('abstract'),
+      level: data.get('level'),
+      format: data.get('format') || null,
+      already_presented: data.get('already_presented') === 'sim',
+      consent: data.get('consent') === 'on',
+    };
+
+    try {
+      const { error } = await supabase.from('speaker_submissions').insert(payload);
+
+      if (error) {
+        status.textContent = 'Algo deu errado ao enviar. Tenta de novo em instantes.';
+        status.classList.add('error');
+        return;
+      }
+
+      status.textContent = 'Recebemos sua proposta! Em breve entraremos em contato.';
+      status.classList.add('success');
+      form.reset();
+    } catch {
+      status.textContent = 'Algo deu errado ao enviar. Tenta de novo em instantes.';
+      status.classList.add('error');
+    } finally {
+      submitButton.disabled = false;
+      submitButton.textContent = originalButtonText;
+    }
+  });
+</script>

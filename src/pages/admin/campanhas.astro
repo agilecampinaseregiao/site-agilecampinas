@@ -1,0 +1,261 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+---
+
+<AdminLayout title="Campanhas">
+  <div class="admin-header">
+    <div>
+      <p class="kicker">CAMPANHAS</p>
+      <h1>Campanhas de crescimento</h1>
+    </div>
+    <button class="button primary" id="new-campaign-button" type="button">+ Nova campanha</button>
+  </div>
+
+  <p class="admin-subtitle">
+    Campanhas com meta e período (ex.: "dobrar membros em 30 dias"). As que
+    estiverem dentro do período (hoje entre a data de início e a de fim)
+    aparecem como ativas no Dashboard, com o progresso atual.
+  </p>
+
+  <form id="campaign-form" class="admin-form" hidden>
+    <input type="hidden" name="id" />
+    <div class="form-grid">
+      <div class="field full">
+        <label for="name">Nome da campanha <span>*</span></label>
+        <input id="name" name="name" required maxlength="160" placeholder="Ex.: Dobrar membros em 30 dias" />
+      </div>
+      <div class="field">
+        <label for="goal_type">Tipo de meta <span>*</span></label>
+        <select id="goal_type" name="goal_type" required>
+          <option value="pessoas">Pessoas</option>
+          <option value="eventos">Eventos</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="current_value">Valor atual <span>*</span></label>
+        <input id="current_value" name="current_value" type="number" min="0" required />
+      </div>
+      <div class="field">
+        <label for="goal_value">Meta <span>*</span></label>
+        <input id="goal_value" name="goal_value" type="number" min="1" required />
+      </div>
+      <div class="field">
+        <label for="start_date">Data início <span>*</span></label>
+        <input id="start_date" name="start_date" type="date" required />
+      </div>
+      <div class="field">
+        <label for="end_date">Data fim <span>*</span></label>
+        <input id="end_date" name="end_date" type="date" required />
+      </div>
+    </div>
+    <div class="submission-actions">
+      <button class="button primary" type="submit">Salvar</button>
+      <button class="button secondary" id="cancel-campaign-button" type="button">Cancelar</button>
+    </div>
+    <p class="form-status" id="campaign-form-status" role="status"></p>
+  </form>
+
+  <div id="campaigns-list" class="submissions-list">
+    <p class="admin-loading">Carregando campanhas…</p>
+  </div>
+
+  <script>
+    import { supabase } from '../../lib/supabase';
+    import { escapeHtml } from '../../lib/escape-html';
+
+    type Campaign = {
+      id: string;
+      name: string;
+      goal_type: 'pessoas' | 'eventos';
+      current_value: number;
+      goal_value: number;
+      start_date: string;
+      end_date: string;
+    };
+
+    const GOAL_LABEL: Record<Campaign['goal_type'], string> = {
+      pessoas: 'Pessoas',
+      eventos: 'Eventos',
+    };
+
+    const list = document.getElementById('campaigns-list')!;
+    const form = document.getElementById('campaign-form') as HTMLFormElement;
+    const formStatus = document.getElementById('campaign-form-status') as HTMLParagraphElement;
+    const newButton = document.getElementById('new-campaign-button') as HTMLButtonElement;
+    const cancelButton = document.getElementById('cancel-campaign-button') as HTMLButtonElement;
+
+    let campaigns: Campaign[] = [];
+
+    function formatDate(isoDate: string) {
+      const [y, m, d] = isoDate.split('-');
+      return `${d}/${m}/${y}`;
+    }
+
+    function statusOf(campaign: Campaign): 'ativa' | 'encerrada' | 'futura' {
+      const today = new Date().toISOString().slice(0, 10);
+      if (today < campaign.start_date) return 'futura';
+      if (today > campaign.end_date) return 'encerrada';
+      return 'ativa';
+    }
+
+    const STATUS_BADGE: Record<ReturnType<typeof statusOf>, string> = {
+      ativa: 'status-approved',
+      futura: 'level',
+      encerrada: 'status-rejected',
+    };
+
+    const STATUS_LABEL: Record<ReturnType<typeof statusOf>, string> = {
+      ativa: 'Ativa',
+      futura: 'Agendada',
+      encerrada: 'Encerrada',
+    };
+
+    function showForm() {
+      form.hidden = false;
+      newButton.hidden = true;
+    }
+
+    function hideForm() {
+      form.reset();
+      form.hidden = true;
+      newButton.hidden = false;
+      formStatus.textContent = '';
+      formStatus.className = 'form-status';
+    }
+
+    function openForEdit(campaign: Campaign) {
+      showForm();
+      (form.elements.namedItem('id') as HTMLInputElement).value = campaign.id;
+      (form.elements.namedItem('name') as HTMLInputElement).value = campaign.name;
+      (form.elements.namedItem('goal_type') as HTMLSelectElement).value = campaign.goal_type;
+      (form.elements.namedItem('current_value') as HTMLInputElement).value = String(campaign.current_value);
+      (form.elements.namedItem('goal_value') as HTMLInputElement).value = String(campaign.goal_value);
+      (form.elements.namedItem('start_date') as HTMLInputElement).value = campaign.start_date;
+      (form.elements.namedItem('end_date') as HTMLInputElement).value = campaign.end_date;
+    }
+
+    function render() {
+      if (campaigns.length === 0) {
+        list.innerHTML = '<p class="admin-empty-state">Nenhuma campanha cadastrada ainda.</p>';
+        return;
+      }
+
+      const sorted = [...campaigns].sort((a, b) => (a.start_date < b.start_date ? 1 : -1));
+
+      list.innerHTML = sorted
+        .map((campaign) => {
+          const status = statusOf(campaign);
+          const pct = Math.min(100, Math.round((campaign.current_value / campaign.goal_value) * 100));
+          return `
+        <article class="submission-card" data-id="${campaign.id}">
+          <div class="submission-summary">
+            <div class="submission-summary-main">
+              <strong>${escapeHtml(campaign.name)}</strong>
+              <span class="submission-talk-title">${campaign.current_value} / ${campaign.goal_value} ${GOAL_LABEL[campaign.goal_type].toLowerCase()} (${pct}%)</span>
+            </div>
+            <div class="submission-summary-meta">
+              <span class="submission-badge ${STATUS_BADGE[status]}">${STATUS_LABEL[status]}</span>
+              <span class="submission-date">${formatDate(campaign.start_date)} – ${formatDate(campaign.end_date)}</span>
+            </div>
+          </div>
+          <div class="submission-detail" style="border-top: 1px solid var(--border); padding-top: 1rem;">
+            <div class="progress-track"><div class="progress-fill" style="width: ${pct}%;"></div></div>
+            <div class="submission-actions">
+              <button class="button secondary" data-edit="${campaign.id}" type="button">Editar</button>
+              <button class="button secondary" data-delete="${campaign.id}" type="button">Excluir</button>
+            </div>
+          </div>
+        </article>
+      `;
+        })
+        .join('');
+
+      list.querySelectorAll<HTMLButtonElement>('[data-edit]').forEach((button) => {
+        button.addEventListener('click', () => {
+          const campaign = campaigns.find((c) => c.id === button.dataset.edit);
+          if (campaign) openForEdit(campaign);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+      });
+
+      list.querySelectorAll<HTMLButtonElement>('[data-delete]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          if (!confirm('Excluir esta campanha?')) return;
+          button.disabled = true;
+          const { error } = await supabase.from('campaigns').delete().eq('id', button.dataset.delete);
+          if (!error) {
+            campaigns = campaigns.filter((c) => c.id !== button.dataset.delete);
+            render();
+          } else {
+            button.disabled = false;
+          }
+        });
+      });
+    }
+
+    async function load() {
+      const { data, error } = await supabase.from('campaigns').select('*').order('start_date', { ascending: false });
+
+      if (error || !data) {
+        list.innerHTML = '<p class="admin-empty-state">Não foi possível carregar as campanhas agora.</p>';
+        return;
+      }
+
+      campaigns = data as Campaign[];
+      render();
+    }
+
+    newButton.addEventListener('click', () => {
+      (form.elements.namedItem('id') as HTMLInputElement).value = '';
+      showForm();
+    });
+
+    cancelButton.addEventListener('click', hideForm);
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const data = new FormData(form);
+      const id = String(data.get('id') || '');
+      const submitButton = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      submitButton.disabled = true;
+      formStatus.textContent = '';
+      formStatus.className = 'form-status';
+
+      const startDate = String(data.get('start_date'));
+      const endDate = String(data.get('end_date'));
+
+      if (endDate < startDate) {
+        formStatus.textContent = 'A data de fim precisa ser depois da data de início.';
+        formStatus.classList.add('error');
+        submitButton.disabled = false;
+        return;
+      }
+
+      const payload = {
+        name: String(data.get('name')),
+        goal_type: String(data.get('goal_type')),
+        current_value: Number(data.get('current_value')),
+        goal_value: Number(data.get('goal_value')),
+        start_date: startDate,
+        end_date: endDate,
+      };
+
+      const { error } = id
+        ? await supabase.from('campaigns').update(payload).eq('id', id)
+        : await supabase.from('campaigns').insert(payload);
+
+      submitButton.disabled = false;
+
+      if (error) {
+        formStatus.textContent = 'Algo deu errado ao salvar. Tenta de novo.';
+        formStatus.classList.add('error');
+        return;
+      }
+
+      hideForm();
+      load();
+    });
+
+    load();
+  </script>
+</AdminLayout>
