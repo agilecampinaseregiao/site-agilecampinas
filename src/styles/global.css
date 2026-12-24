@@ -9,7 +9,8 @@
   --text-muted: #5c5a53;
   --orange: #fe7b02;
   --pink: #f858bc;
-  --purple: #575ecf;
+  --purple: #8b5cf6;
+  --purple-dark: #6d28d9;
   --success: #1a7f37;
   --error: #c0392b;
   --radius: 10px;
@@ -57,7 +58,7 @@ body {
   font-family: 'IBM Plex Mono', monospace;
   font-size: 0.78rem;
   letter-spacing: 0.08em;
-  color: var(--orange);
+  color: var(--purple);
   margin: 0 0 0.5rem;
 }
 
@@ -102,8 +103,8 @@ a {
 }
 
 .button.primary {
-  background: linear-gradient(135deg, var(--orange), var(--pink));
-  color: #0b0b0f;
+  background: linear-gradient(135deg, var(--purple), var(--purple-dark));
+  color: #fff;
   border: none;
 }
 
@@ -198,23 +199,6 @@ html[data-theme='dark'] .icon-moon { display: none; }
   gap: 3rem;
   align-items: center;
   padding-block: 4.5rem;
-}
-
-.hero .open-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 0.75rem;
-  color: var(--success);
-  margin-bottom: 1rem;
-}
-
-.hero .open-label span {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--success);
 }
 
 .hero-actions {
