@@ -70,15 +70,16 @@ import { site } from '../data/site.config';
     status.textContent = '';
     status.className = 'form-status';
 
-    const { error } = await supabase.from('newsletter_subscribers').insert({
-      email: data.get('email'),
+    // Função do banco, e não insert: quem já saiu da lista precisa conseguir
+    // voltar, e e-mail repetido conta como sucesso.
+    const { error } = await supabase.rpc('subscribe_newsletter', {
+      new_email: data.get('email'),
       consent: data.get('consent') === 'on',
     });
 
     submitButton.disabled = false;
 
-    // 23505 = e-mail já cadastrado. Para quem se inscreve, é sucesso do mesmo jeito.
-    if (error && error.code !== '23505') {
+    if (error) {
       status.textContent = 'Algo deu errado ao cadastrar. Tenta de novo em instantes.';
       status.classList.add('error');
       return;

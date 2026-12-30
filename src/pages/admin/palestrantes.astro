@@ -15,7 +15,9 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
     <button class="admin-filter-tab" data-status="approved" type="button">Aprovados</button>
     <button class="admin-filter-tab" data-status="rejected" type="button">Rejeitados</button>
     <button class="admin-filter-tab" data-status="all" type="button">Todos</button>
+    <button class="admin-filter-tab" data-status="deleted" type="button">Excluídos</button>
   </div>
+  <p class="form-status" id="submissions-status" role="status"></p>
 
   <div id="submissions-list" class="submissions-list">
     <p class="admin-loading">Carregando propostas…</p>
@@ -42,12 +44,20 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
       status: 'pending' | 'approved' | 'rejected';
       review_notes: string | null;
       reviewed_at: string | null;
+      deleted_at: string | null;
+      deleted_by_name: string | null;
     };
 
     const LEVEL_LABEL: Record<string, string> = {
       iniciante: 'Iniciante',
       intermediario: 'Intermediário',
       avancado: 'Avançado',
+    };
+
+    const FORMAT_LABEL: Record<string, string> = {
+      '': 'Sem preferência',
+      presencial: 'Presencial',
+      online: 'Online',
     };
 
     const STATUS_LABEL: Record<Submission['status'], string> = {
@@ -60,8 +70,16 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
     const tabs = document.querySelectorAll<HTMLButtonElement>('.admin-filter-tab');
 
     let submissions: Submission[] = [];
-    let currentFilter: 'pending' | 'approved' | 'rejected' | 'all' = 'pending';
+    let currentFilter: 'pending' | 'approved' | 'rejected' | 'all' | 'deleted' = 'pending';
     let expandedId: string | null = null;
+    let editing = false; // vale para a proposta aberta
+
+    const listStatus = document.getElementById('submissions-status')!;
+
+    function setStatus(message: string, kind: 'success' | 'error' | '' = '') {
+      listStatus.textContent = message;
+      listStatus.className = `form-status ${kind}`;
+    }
 
     function formatDate(iso: string) {
       return new Date(iso).toLocaleDateString('pt-BR', {
@@ -71,9 +89,62 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
       });
     }
 
+    function options(labels: Record<string, string>, selected: string) {
+      return Object.entries(labels)
+        .map(([value, label]) => `<option value="${value}" ${value === selected ? 'selected' : ''}>${label}</option>`)
+        .join('');
+    }
+
+    // Mesmos campos e limites do formulário público (CallForPapers.astro).
+    function renderEditForm(s: Submission): string {
+      const input = (name: keyof Submission, label: string, attrs: string) => `
+        <div class="field">
+          <label for="edit-${name}">${label}</label>
+          <input id="edit-${name}" name="${name}" value="${escapeHtml(String(s[name] ?? ''))}" ${attrs} />
+        </div>`;
+      return `
+        <form class="submission-detail" data-edit-form="${s.id}" style="padding-top: 1rem;">
+          <div class="form-grid">
+            ${input('name', 'Nome <span>*</span>', 'required minlength="2" maxlength="100"')}
+            ${input('email', 'E-mail <span>*</span>', 'type="email" required maxlength="254"')}
+            ${input('city', 'Cidade', 'maxlength="100"')}
+            ${input('whatsapp', 'WhatsApp', 'type="tel" maxlength="25"')}
+            <div class="field full">
+              <label for="edit-bio">Minibio</label>
+              <textarea id="edit-bio" name="bio" rows="2" maxlength="1000">${escapeHtml(s.bio ?? '')}</textarea>
+            </div>
+            <div class="field full">
+              <label for="edit-talk_title">Título da palestra <span>*</span></label>
+              <input id="edit-talk_title" name="talk_title" required minlength="5" maxlength="160" value="${escapeHtml(s.talk_title)}" />
+            </div>
+            <div class="field full">
+              <label for="edit-abstract">Proposta <span>*</span></label>
+              <textarea id="edit-abstract" name="abstract" rows="5" required minlength="20" maxlength="3000">${escapeHtml(s.abstract)}</textarea>
+            </div>
+            <div class="field">
+              <label for="edit-level">Nível técnico</label>
+              <select id="edit-level" name="level">${options(LEVEL_LABEL, s.level)}</select>
+            </div>
+            <div class="field">
+              <label for="edit-format">Formato</label>
+              <select id="edit-format" name="format">${options(FORMAT_LABEL, s.format ?? '')}</select>
+            </div>
+            <div class="field">
+              <label for="edit-already_presented">Já palestrou?</label>
+              <select id="edit-already_presented" name="already_presented">${options({ sim: 'Sim', nao: 'Não, primeira vez' }, s.already_presented ? 'sim' : 'nao')}</select>
+            </div>
+          </div>
+          <div class="submission-actions">
+            <button class="button primary" type="submit">Salvar</button>
+            <button class="button secondary" data-cancel-edit type="button">Cancelar</button>
+          </div>
+        </form>`;
+    }
+
     function renderCard(submission: Submission): string {
       const isExpanded = expandedId === submission.id;
       const notes = submission.review_notes ?? '';
+      const deleted = submission.deleted_at !== null;
 
       return `
         <article class="submission-card ${isExpanded ? 'expanded' : ''}" data-id="${submission.id}">
@@ -89,9 +160,12 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
             </div>
           </button>
           ${
-            isExpanded
-              ? `
+            isExpanded && editing
+              ? renderEditForm(submission)
+              : isExpanded
+                ? `
           <div class="submission-detail">
+            ${deleted ? `<p class="admin-note">Excluída por ${escapeHtml(submission.deleted_by_name ?? 'alguém no Supabase')} em ${new Date(submission.deleted_at!).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}.</p>` : ''}
             <div class="submission-detail-grid">
               <div><span class="detail-label">E-mail</span><a href="mailto:${escapeHtml(submission.email)}">${escapeHtml(submission.email)}</a></div>
               <div><span class="detail-label">WhatsApp</span>${submission.whatsapp ? escapeHtml(submission.whatsapp) : '—'}</div>
@@ -104,6 +178,14 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
               <span class="detail-label">Proposta</span>
               <p>${escapeHtml(submission.abstract)}</p>
             </div>
+            ${
+              deleted
+                ? `
+            ${notes ? `<div class="submission-field"><span class="detail-label">Notas internas</span><p>${escapeHtml(notes)}</p></div>` : ''}
+            <div class="submission-actions">
+              <button class="button secondary" data-restore="${submission.id}" type="button">Restaurar</button>
+            </div>`
+                : `
             <div class="submission-field">
               <label class="detail-label" for="notes-${submission.id}">Notas internas</label>
               <textarea id="notes-${submission.id}" rows="2" data-notes="${submission.id}">${escapeHtml(notes)}</textarea>
@@ -114,17 +196,25 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
               <button class="button secondary" data-action="pending" data-id="${submission.id}" type="button">Marcar pendente</button>
               <button class="button secondary" data-save-notes="${submission.id}" type="button">Salvar nota</button>
             </div>
+            <div class="submission-actions">
+              <button class="button secondary" data-edit="${submission.id}" type="button">Editar</button>
+              <button class="button secondary" data-delete="${submission.id}" type="button">Excluir</button>
+            </div>`
+            }
           </div>
           `
-              : ''
+                : ''
           }
         </article>
       `;
     }
 
     function render() {
-      const filtered =
-        currentFilter === 'all' ? submissions : submissions.filter((s) => s.status === currentFilter);
+      const filtered = submissions.filter((s) =>
+        currentFilter === 'deleted'
+          ? s.deleted_at !== null
+          : s.deleted_at === null && (currentFilter === 'all' || s.status === currentFilter),
+      );
 
       if (filtered.length === 0) {
         list.innerHTML = '<p class="admin-empty-state">Nenhuma proposta nesse filtro.</p>';
@@ -135,11 +225,81 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
       attachRowHandlers();
     }
 
+    // Grava e devolve a linha como ficou no banco, que é quem preenche autor e
+    // data da exclusão.
+    async function save(id: string, change: Partial<Submission>, done: string) {
+      setStatus('');
+      const { data, error } = await supabase.from('speaker_submissions').update(change).eq('id', id).select('*').maybeSingle();
+      if (error || !data) {
+        setStatus('Não deu para salvar agora. Tente de novo.', 'error');
+        return false;
+      }
+      submissions = submissions.map((s) => (s.id === id ? (data as Submission) : s));
+      editing = false;
+      setStatus(done, 'success');
+      render();
+      return true;
+    }
+
+    list.addEventListener('click', async (event) => {
+      const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
+      if (!button) return;
+      const { edit, delete: remove, restore } = button.dataset;
+
+      // Nota digitada e não salva vai junto: a lista é redesenhada em seguida.
+      const typed = list.querySelector<HTMLTextAreaElement>(`[data-notes="${edit ?? remove}"]`)?.value;
+      const current = submissions.find((s) => s.id === (edit ?? remove));
+      if (current && typed !== undefined) current.review_notes = typed || null;
+
+      if (edit || button.hasAttribute('data-cancel-edit')) {
+        editing = Boolean(edit);
+        setStatus('');
+        render();
+      } else if (remove || restore) {
+        const { name } = submissions.find((s) => s.id === (remove ?? restore))!;
+        if (remove && !confirm(`Excluir a proposta de ${name}? Ela sai das listas e do mailing, e dá para restaurar depois.`)) return;
+        button.disabled = true;
+        const ok = remove
+          ? await save(remove, { deleted_at: new Date().toISOString(), review_notes: current!.review_notes }, `Proposta de ${name} excluída.`)
+          : await save(restore!, { deleted_at: null }, `Proposta de ${name} restaurada.`);
+        if (!ok) button.disabled = false;
+      }
+    });
+
+    list.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const form = event.target as HTMLFormElement;
+      const fields = new FormData(form);
+      const text = (name: string) => String(fields.get(name) ?? '').trim();
+      const button = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      button.disabled = true;
+      const id = form.dataset.editForm!;
+      const ok = await save(
+        id,
+        {
+          review_notes: submissions.find((s) => s.id === id)!.review_notes,
+          name: text('name'),
+          email: text('email'),
+          city: text('city') || null,
+          whatsapp: text('whatsapp') || null,
+          bio: text('bio') || null,
+          talk_title: text('talk_title'),
+          abstract: text('abstract'),
+          level: text('level'),
+          format: text('format') || null,
+          already_presented: text('already_presented') === 'sim',
+        },
+        'Proposta atualizada.',
+      );
+      if (!ok) button.disabled = false;
+    });
+
     function attachRowHandlers() {
       list.querySelectorAll<HTMLButtonElement>('[data-toggle]').forEach((button) => {
         button.addEventListener('click', () => {
           const id = button.dataset.toggle!;
           expandedId = expandedId === id ? null : id;
+          editing = false;
           render();
         });
       });
@@ -203,6 +363,8 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
         tab.classList.add('active');
         currentFilter = tab.dataset.status as typeof currentFilter;
         expandedId = null;
+        editing = false;
+        setStatus('');
         render();
       });
     });
