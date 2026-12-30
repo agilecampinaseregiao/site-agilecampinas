@@ -39,7 +39,7 @@ import { site } from '../../data/site.config';
     <p class="admin-loading">Carregando inscritos…</p>
   </div>
 
-  <form id="mailing-form" class="admin-form" data-account={site.contactEmail}>
+  <form id="mailing-form" class="admin-form" style="margin-top: 1.5rem;" data-account={site.contactEmail}>
     <div class="form-grid">
       <div class="field full">
         <label for="subject">Assunto <span>*</span></label>
@@ -134,7 +134,7 @@ import { site } from '../../data/site.config';
         <article class="submission-card" data-id="${r.id}">
           <label class="submission-summary" style="cursor: pointer;">
             <input type="checkbox" data-select="${r.id}" data-email="${escapeHtml(r.email)}" ${selected.has(r.id) ? 'checked' : ''} style="margin-right: 0.75rem;" />
-            <div class="submission-summary-main">
+            <div class="submission-summary-main" style="flex: 1;">
               <strong>${escapeHtml(r.label)}</strong>
               <span class="submission-talk-title">${escapeHtml(r.email)}</span>
             </div>
