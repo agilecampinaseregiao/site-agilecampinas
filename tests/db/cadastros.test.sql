@@ -19,6 +19,9 @@ insert into public.newsletter_subscribers (email, consent) values ('outro@exempl
 select t.fails($$select public.subscribe_newsletter('a@b.com', false)$$, 'consent_required', 'inscrição sem aceite');
 select t.fails($$select public.subscribe_newsletter('sem-arroba', true)$$, 'invalid_email', 'e-mail inválido');
 select t.fails($$insert into public.newsletter_subscribers (email, consent, unsubscribed_at) values ('z@exemplo.com', true, now())$$, 'row-level security', 'inscrição já marcada como saída');
+select t.fails($$insert into public.newsletter_subscribers (email, consent) values ('a@x.com, b@y.com', true)$$, 'email_check', 'dois endereços numa inscrição');
+select t.fails($$insert into public.speaker_submissions (name, email, talk_title, abstract, level, consent)
+  values ('X', 'a,b@x.com', 'T', 'R', 'iniciante', true)$$, 'email_check', 'dois endereços numa proposta');
 select t.fails($$select public.mailing_blocked('leitor@exemplo.com')$$, 'permission denied', 'visitante consulta a lista');
 
 -- Operador com Palestrantes edita e exclui proposta; não mexe no mailing.
