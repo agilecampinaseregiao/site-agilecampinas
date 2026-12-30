@@ -199,7 +199,7 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
     }
 
     function renderCampaigns(campaigns: Campaign[]) {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = new Date().toLocaleDateString('en-CA'); // AAAA-MM-DD no fuso local
       const active = campaigns.filter((c) => today >= c.start_date && today <= c.end_date);
 
       if (active.length === 0) {

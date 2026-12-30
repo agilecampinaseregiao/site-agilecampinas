@@ -299,3 +299,17 @@ create policy "admins can manage campaigns"
 -- Tabela profiles, is_admin() e o trigger que trava a coluna contra
 -- auto-escalonamento já foram criados no topo deste arquivo (precisam vir
 -- antes das policies "admins can ..." acima, que chamam public.is_admin()).
+
+-- Permissões de tabela para a API. Desde 2026 o Supabase não libera mais
+-- tabela nova sozinho (erro 42501, "permission denied for table"): sem isto,
+-- a chave certa e as policies certas não bastam. Isto só abre a porta; quem
+-- vê ou grava cada linha continua sendo decidido pelas policies acima.
+grant select on public.group_content, public.manual_events to anon;
+grant insert on public.speaker_submissions, public.newsletter_subscribers to anon;
+
+grant select, insert, update on public.profiles to authenticated;
+grant select, update on public.speaker_submissions to authenticated;
+grant select on public.newsletter_subscribers, public.events_count_history to authenticated;
+grant select, insert, update, delete on public.manual_events, public.campaigns to authenticated;
+
+grant select, insert, update on public.group_content, public.events_count_history to service_role;
