@@ -123,6 +123,7 @@ import { site } from '../data/site.config';
     status.className = 'form-status';
 
     const payload = {
+      id: crypto.randomUUID(),
       name: data.get('name'),
       email: data.get('email'),
       city: data.get('city') || null,
@@ -144,6 +145,15 @@ import { site } from '../data/site.config';
         status.classList.add('error');
         return;
       }
+
+      // Pede a cópia por e-mail para a comunidade (api/proposta.js) sem esperar:
+      // a proposta já está gravada, e o painel mostra se a cópia não saiu.
+      fetch('/api/proposta', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id: payload.id }),
+        keepalive: true,
+      }).catch(() => {});
 
       status.textContent = 'Recebemos sua proposta! Em breve entraremos em contato.';
       status.classList.add('success');

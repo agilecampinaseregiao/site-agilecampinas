@@ -279,7 +279,10 @@ alter table public.speaker_submissions
   add column if not exists deleted_by uuid,
   add column if not exists deleted_by_name text,
   -- Vai no link de descadastro dos e-mails do Mailing (ACS-4).
-  add column if not exists unsubscribe_token uuid not null default gen_random_uuid();
+  add column if not exists unsubscribe_token uuid not null default gen_random_uuid(),
+  -- Quando a cópia por e-mail saiu para a comunidade e os Administradores
+  -- (ACS-9). Preenchido por api/proposta.js; vazio = ninguém foi avisado.
+  add column if not exists notified_at timestamptz;
 
 -- Quem excluiu e quando saem daqui, não do que a tela mandar. Restaurar
 -- (deleted_at = null) limpa os três.
@@ -348,6 +351,7 @@ create policy "public can insert with consent"
     and deleted_at is null
     and deleted_by is null
     and deleted_by_name is null
+    and notified_at is null
   );
 
 -- Painel administrativo (/admin): só quem tem o menu Palestrantes no perfil
@@ -635,6 +639,51 @@ $$;
 revoke execute on function public.mailing_candidates() from public, anon;
 grant execute on function public.mailing_candidates() to authenticated;
 
+-- Só para as funções do servidor (api/), que usam a chave de serviço.
+
+-- E-mails dos Administradores, para a cópia das propostas (ACS-9). Vem do
+-- cadastro: quem entra ou sai em /admin/usuarios já vale no próximo envio.
+create or replace function public.admin_emails()
+returns setof text
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select u.email::text
+  from public.profiles p
+  join auth.users u on u.id = p.id
+  where p.is_admin and u.email is not null;
+$$;
+
+-- Endereço e token de descadastro dos escolhidos no Mailing (ACS-8). Confere de
+-- novo na hora do envio: quem saiu ou foi excluído depois de a tela abrir não
+-- recebe.
+create or replace function public.mailing_targets(candidate_ids uuid[], subscriber_ids uuid[])
+returns table (id uuid, email text, unsubscribe_token uuid)
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select s.id, s.email, s.unsubscribe_token
+  from public.speaker_submissions s
+  where s.id = any (candidate_ids)
+    and s.deleted_at is null
+    and not public.mailing_blocked(s.email)
+  union all
+  select n.id, n.email, n.unsubscribe_token
+  from public.newsletter_subscribers n
+  where n.id = any (subscriber_ids)
+    and n.deleted_at is null
+    and n.unsubscribed_at is null;
+$$;
+
+revoke execute on function public.admin_emails() from public, anon, authenticated;
+revoke execute on function public.mailing_targets(uuid[], uuid[]) from public, anon, authenticated;
+grant execute on function public.admin_emails() to service_role;
+grant execute on function public.mailing_targets(uuid[], uuid[]) to service_role;
+
 -- Campanhas de crescimento (ex.: "dobrar membros em 30 dias"), cadastradas
 -- e geridas só pelo painel (/admin/campanhas) — não tem leitura pública,
 -- o Dashboard que mostra as ativas também é parte do painel autenticado.
@@ -687,5 +736,7 @@ grant select on public.events_count_history to authenticated;
 grant select, insert, update, delete on public.manual_events, public.campaigns to authenticated;
 
 grant select, insert, update on public.group_content, public.events_count_history to service_role;
--- Funções do servidor (pasta api/): gravam o nome de quem é cadastrado.
+-- Funções do servidor (pasta api/): gravam o nome de quem é cadastrado e
+-- marcam a proposta que já teve cópia enviada.
 grant select, insert, update on public.profiles to service_role;
+grant select, update on public.speaker_submissions to service_role;

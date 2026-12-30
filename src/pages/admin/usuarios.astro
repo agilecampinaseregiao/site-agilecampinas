@@ -42,6 +42,7 @@ import { grantableMenus } from '../../data/panel-menus';
   <div id="link-box" class="admin-form" role="status" hidden>
     <h2 class="mailing-section-title" style="margin-top: 0;">Link para criar a senha</h2>
     <p class="admin-note" style="margin-top: 0;">
+      <span id="link-emailed" hidden>Já mandamos por e-mail.</span>
       Mande só para <strong id="link-owner"></strong>. Ele abre o painel com a
       conta dessa pessoa, vale uma vez e vence em pouco tempo (1 hora, no padrão
       do Supabase). Se vencer, gere outro na lista.
@@ -93,6 +94,7 @@ import { grantableMenus } from '../../data/panel-menus';
       role_id: string | null;
       last_sign_in_at: string | null;
     };
+    type PasswordLink = { link: string; emailed: boolean };
     type Role = { id: string; name: string; menus: string[] };
 
     // No <select>, "admin" e "none" não são perfis do banco: viram is_admin e
@@ -207,7 +209,8 @@ import { grantableMenus } from '../../data/panel-menus';
       await loadUsers();
     }
 
-    function showLink(owner: string, link: string) {
+    function showLink(owner: string, link: string, emailed: boolean) {
+      byId('link-emailed').hidden = !emailed;
       byId('link-owner').textContent = owner;
       linkValue.value = link;
       copyButton.textContent = 'Copiar link';
@@ -237,10 +240,10 @@ import { grantableMenus } from '../../data/panel-menus';
       } else if (button.hasAttribute('data-link')) {
         button.disabled = true;
         setStatus(listStatus, '');
-        const { data, error } = await callApi<{ link: string }>('/api/usuarios', { action: 'link', userId: user.id });
+        const { data, error } = await callApi<PasswordLink>('/api/usuarios', { action: 'link', userId: user.id });
         button.disabled = false;
         if (error !== null) setStatus(listStatus, error, 'error');
-        else showLink(who, data.link);
+        else showLink(who, data.link, data.emailed);
       }
     });
 
@@ -283,7 +286,7 @@ import { grantableMenus } from '../../data/panel-menus';
       submitButton.disabled = true;
       setStatus(formStatus, 'Cadastrando…');
 
-      const { data, error } = await callApi<{ link: string }>('/api/usuarios', {
+      const { data, error } = await callApi<PasswordLink>('/api/usuarios', {
         action: 'create',
         name,
         email: fields.get('email'),
@@ -300,7 +303,7 @@ import { grantableMenus } from '../../data/panel-menus';
       }
       hideForm();
       setStatus(listStatus, `${name} já pode criar a senha e entrar.`, 'success');
-      showLink(name, data.link);
+      showLink(name, data.link, data.emailed);
     });
 
     function renderRoles() {

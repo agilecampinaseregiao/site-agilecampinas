@@ -52,17 +52,22 @@ import { site } from '../../data/site.config';
     </div>
     <p class="admin-note" id="selection-summary">Nenhum destinatário selecionado.</p>
     <div class="submission-actions">
-      <button class="button primary" id="open-gmail-button" type="submit">Abrir no Gmail</button>
+      <button class="button primary" id="send-button" type="submit" value="send" hidden>Enviar agora</button>
+      <button class="button primary" id="open-gmail-button" type="submit" value="gmail">Abrir no Gmail</button>
     </div>
+    <p class="form-status" id="send-status" role="status"></p>
+    <p class="admin-note" id="send-note" hidden>
+      <strong>Enviar agora</strong> manda pela conta {site.contactEmail}, um e-mail para cada pessoa, com o
+      link para ela parar de receber. O Gmail aceita cerca de 500 destinatários por dia.
+    </p>
     <p class="admin-note">
-      O e-mail é só preparado aqui — nada é enviado automaticamente. Ao
-      clicar, abre uma nova aba do Gmail (conta {site.contactEmail}) já com
-      destinatários (em cópia oculta), assunto e mensagem preenchidos, pra
-      você revisar e clicar em Enviar lá.
+      <strong>Abrir no Gmail</strong> só prepara: abre uma aba com os destinatários em cópia oculta, o assunto
+      e a mensagem, para você revisar e enviar por lá, na conta {site.contactEmail}.
     </p>
   </form>
 
   <script>
+    import { callApi } from '../../lib/api';
     import { supabase } from '../../lib/supabase';
     import { escapeHtml } from '../../lib/escape-html';
 
@@ -99,6 +104,10 @@ import { site } from '../../data/site.config';
     const newsletterStatus = document.getElementById('newsletter-status')!;
     const form = document.getElementById('mailing-form') as HTMLFormElement;
     const selectionSummary = document.getElementById('selection-summary')!;
+    const sendButton = document.getElementById('send-button') as HTMLButtonElement;
+    const gmailButton = document.getElementById('open-gmail-button') as HTMLButtonElement;
+    const sendStatus = document.getElementById('send-status')!;
+    const BATCH_SIZE = 10;
 
     let submissions: Submission[] = [];
     let subscribers: Subscriber[] = [];
@@ -360,31 +369,117 @@ import { site } from '../../data/site.config';
       renderNewsletter();
     }
 
-    form.addEventListener('submit', (e) => {
+    // Um e-mail por endereço: a mesma pessoa pode ser candidata e inscrita.
+    function uniqueSelection() {
+      const byEmail = new Map<string, string>();
+      for (const [id, email] of selected) if (!byEmail.has(email.toLowerCase())) byEmail.set(email.toLowerCase(), id);
+      return byEmail;
+    }
+
+    function setSendStatus(message: string, kind: 'success' | 'error' | '' = '') {
+      sendStatus.textContent = message;
+      sendStatus.className = `form-status ${kind}`;
+    }
+
+    function openGmail(subject: string, body: string) {
+      const bcc = [...uniqueSelection().keys()];
+      if (!confirm(`Abrir o Gmail com ${bcc.length} destinatário(s) em cópia oculta?`)) return;
+
+      const gmailUrl = new URL('https://mail.google.com/mail/?view=cm&fs=1&tf=1');
+      gmailUrl.searchParams.set('authuser', form.dataset.account!);
+      gmailUrl.searchParams.set('bcc', bcc.join(','));
+      gmailUrl.searchParams.set('su', subject);
+      // Mensagem única para todos, sem link pessoal: a saída é por resposta.
+      gmailUrl.searchParams.set('body', `${body}\n\n--\nPara parar de receber estes e-mails, responda pedindo para sair.`);
+      window.open(gmailUrl.toString(), '_blank', 'noopener');
+    }
+
+    // Em lotes pequenos, para caber no tempo do servidor e mostrar o andamento.
+    // Quem recebeu sai da seleção: clicar de novo tenta só os que faltam.
+    async function sendNow(subject: string, message: string) {
+      const queue = [...uniqueSelection()];
+      if (!confirm(`Enviar agora para ${queue.length} pessoa(s), pela conta ${form.dataset.account}? Não dá para desfazer.`)) return;
+
+      const total = queue.length;
+      let sent = 0;
+      let skipped = 0;
+      let problem = '';
+      const failed: string[] = [];
+      sendButton.disabled = gmailButton.disabled = true;
+
+      while (queue.length > 0 && !problem) {
+        const batch = queue.splice(0, BATCH_SIZE);
+        setSendStatus(`Enviando… ${sent + skipped + failed.length} de ${total}`);
+        const pick = (prefix: string) =>
+          batch.filter(([, id]) => id.startsWith(prefix)).map(([, id]) => id.slice(prefix.length));
+        const { data, error } = await callApi<{ sent: string[]; failed: string[] }>('/api/mailing', {
+          subject,
+          message,
+          candidates: pick('cfp:'),
+          subscribers: pick('news:'),
+        });
+        if (error !== null) {
+          problem = error;
+          break;
+        }
+        for (const [email, key] of batch) {
+          const id = key.slice(key.indexOf(':') + 1);
+          if (data.failed.includes(id)) {
+            failed.push(email);
+            continue;
+          }
+          if (data.sent.includes(id)) sent += 1;
+          else skipped += 1; // saiu ou foi excluída depois de a tela abrir
+          for (const [selectedId, address] of selected) {
+            if (address.toLowerCase() === email) selected.delete(selectedId);
+          }
+        }
+      }
+
+      sendButton.disabled = gmailButton.disabled = false;
+      renderCfp();
+      renderNewsletter();
+      updateSummary();
+
+      const parts = [`Enviado para ${sent} de ${total}.`];
+      if (skipped) parts.push(`${skipped} não recebem mais e foram pulados.`);
+      if (failed.length) parts.push(`Falhou para: ${failed.join(', ')}. Continuam marcados para tentar de novo.`);
+      if (problem) parts.push(`${problem} Quem faltou continua marcado, mas confira a pasta Enviados do Gmail antes de repetir.`);
+      setSendStatus(parts.join(' '), failed.length || problem ? 'error' : 'success');
+    }
+
+    form.addEventListener('submit', async (e) => {
       e.preventDefault();
 
       if (selected.size === 0) {
-        alert('Selecione pelo menos um destinatário antes de abrir o Gmail.');
+        setSendStatus('Selecione pelo menos um destinatário.', 'error');
         return;
       }
 
       const data = new FormData(form);
-      const subject = String(data.get('subject') || '');
-      const body = String(data.get('body') || '');
-      const bcc = Array.from(new Set(selected.values())).join(',');
-
-      if (!confirm(`Abrir o Gmail com ${selected.size} destinatário(s) em cópia oculta?`)) {
-        return;
-      }
-
-      const gmailUrl = new URL('https://mail.google.com/mail/?view=cm&fs=1&tf=1');
-      gmailUrl.searchParams.set('authuser', form.dataset.account!);
-      gmailUrl.searchParams.set('bcc', bcc);
-      gmailUrl.searchParams.set('su', subject);
-      gmailUrl.searchParams.set('body', body);
-      window.open(gmailUrl.toString(), '_blank', 'noopener');
+      const subject = String(data.get('subject') || '').trim();
+      const body = String(data.get('body') || '').trim();
+      const viaGmail = sendButton.hidden || (e.submitter as HTMLButtonElement | null)?.value === 'gmail';
+      setSendStatus('');
+      if (viaGmail) openGmail(subject, body);
+      else await sendNow(subject, body);
     });
 
+    // Sem a senha de app configurada (passo 10 do SETUP.md), ou fora da Vercel,
+    // fica só o "Abrir no Gmail".
+    async function checkSending() {
+      try {
+        const response = await fetch('/api/mailing');
+        if (!response.ok || !(await response.json()).ready) return;
+      } catch {
+        return;
+      }
+      sendButton.hidden = false;
+      document.getElementById('send-note')!.hidden = false;
+      gmailButton.classList.replace('primary', 'secondary');
+    }
+
+    checkSending();
     loadCandidates();
     loadSubscribers();
   </script>

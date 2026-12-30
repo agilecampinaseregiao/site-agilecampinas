@@ -198,7 +198,35 @@ O link de criar senha vence no prazo de **Authentication → Sign In / Providers
 As funções de `api/` rodam na Vercel. Em hospedagem só de arquivos, o site
 funciona, mas o cadastro de usuário não.
 
-## 10. Checklist antes de divulgar o site
+## 10. 👤 Envio de e-mail pela conta do Gmail
+
+Com isto ligado:
+
+- cada proposta do Call for Papers manda uma cópia para o e-mail da comunidade
+  (`src/data/group.js`) e para todos os Administradores do painel;
+- o **Mailing** envia direto, um e-mail por pessoa, com link de descadastro;
+- quem é cadastrado em **Usuários** recebe o link para criar a senha.
+
+Sem isto, nada quebra: a proposta fica gravada, o Mailing abre o Gmail e o link
+de senha aparece na tela para copiar.
+
+É grátis. O Gmail comum aceita cerca de 500 destinatários por dia.
+
+1. Entre em <https://myaccount.google.com> com a conta da comunidade e ligue a
+   **Verificação em duas etapas**, em **Segurança**. O Google só libera senha de
+   app com ela ligada.
+2. Abra <https://myaccount.google.com/apppasswords>, crie uma senha de app com o
+   nome "Site" e copie as 16 letras.
+3. Na Vercel, crie a variável `GMAIL_APP_PASSWORD` com esse valor, **Sensitive**
+   e só para **Production**. Precisa também da chave do passo 9.
+4. Faça um **Redeploy**.
+
+Trocar a senha da conta do Google cancela as senhas de app: aí é só criar outra
+e atualizar a Vercel. Se a conta de envio não for a do e-mail de contato, defina
+também `GMAIL_USER`. Para usar outro provedor no lugar do Gmail, defina
+`SMTP_URL` (`smtps://usuario:senha@servidor`).
+
+## 11. Checklist antes de divulgar o site
 
 - [ ] Logo e favicon reais (hoje `public/logo.png` e `public/favicon.png`
       não existem — substitua os placeholders assim que tiver a arte).
