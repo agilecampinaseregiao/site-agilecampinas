@@ -284,6 +284,24 @@ alter table public.speaker_submissions
   -- (ACS-9). Preenchido por api/proposta.js; vazio = ninguém foi avisado.
   add column if not exists notified_at timestamptz;
 
+-- Um endereço só, e com cara de e-mail. O formulário do site já confere, mas
+-- quem chama a API por fora poderia gravar "a@x.com, b@y.com" e fazer o Mailing
+-- escrever para gente que nunca passou por aqui. "not valid": vale para o que
+-- entrar ou mudar daqui em diante, sem travar o script por causa de linha antiga.
+create or replace function public.is_email(value text)
+returns boolean
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select length(value) <= 254 and value ~ '^[^[:space:]@,;:<>()"]+@[^[:space:]@,;:<>()"]+[.][^[:space:]@,;:<>()"]+$';
+$$;
+
+alter table public.speaker_submissions
+  drop constraint if exists speaker_submissions_email_check;
+alter table public.speaker_submissions
+  add constraint speaker_submissions_email_check check (public.is_email(email)) not valid;
+
 -- Quem excluiu e quando saem daqui, não do que a tela mandar. Restaurar
 -- (deleted_at = null) limpa os três.
 create or replace function public.stamp_deletion()
@@ -481,8 +499,28 @@ alter table public.newsletter_subscribers
 -- Uma linha por pessoa, sem diferenciar maiúsculas. Esta tabela também guarda
 -- quem NÃO quer receber: um candidato do Call for Papers que se descadastra
 -- ganha uma linha aqui, só com unsubscribed_at.
+do $$
+declare
+  repeated text;
+begin
+  select string_agg(distinct lower(email), ', ') into repeated
+  from public.newsletter_subscribers a
+  where exists (
+    select 1 from public.newsletter_subscribers b where lower(b.email) = lower(a.email) and b.id <> a.id
+  );
+  if repeated is not null then
+    raise exception 'Antes de continuar, deixe uma linha só em newsletter_subscribers para: %', repeated;
+  end if;
+end;
+$$;
+
 create unique index if not exists newsletter_subscribers_email_lower
   on public.newsletter_subscribers (lower(email));
+
+alter table public.newsletter_subscribers
+  drop constraint if exists newsletter_subscribers_email_check;
+alter table public.newsletter_subscribers
+  add constraint newsletter_subscribers_email_check check (public.is_email(email)) not valid;
 
 drop trigger if exists newsletter_subscribers_stamp_deletion on public.newsletter_subscribers;
 create trigger newsletter_subscribers_stamp_deletion
@@ -544,7 +582,7 @@ begin
   if subscribe_newsletter.consent is not true then
     raise exception 'consent_required';
   end if;
-  if clean !~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$' or length(clean) > 254 then
+  if public.is_email(clean) is not true then
     raise exception 'invalid_email';
   end if;
   insert into public.newsletter_subscribers as n (email, consent)
