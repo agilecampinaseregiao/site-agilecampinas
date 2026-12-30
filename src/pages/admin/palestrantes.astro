@@ -269,10 +269,14 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
         render();
       } else if (button.dataset.sendCopy) {
         button.disabled = true;
-        const { error } = await callApi('/api/proposta', { id: button.dataset.sendCopy });
+        const { data, error } = await callApi<{ sent: boolean }>('/api/proposta', { id: button.dataset.sendCopy });
         if (error !== null) {
           button.disabled = false;
           setStatus(error, 'error');
+          return;
+        }
+        if (!data.sent) {
+          setStatus('A cópia já saiu, está saindo agora ou a proposta foi excluída. Recarregue a página para ver.', 'error');
           return;
         }
         submissions.find((s) => s.id === button.dataset.sendCopy)!.notified_at = new Date().toISOString();

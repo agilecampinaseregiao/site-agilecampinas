@@ -31,7 +31,7 @@ async function deliverLink(service, request, email) {
     try {
       await withMailer((send) =>
         send({
-          to: email,
+          to: [email],
           subject: `Seu acesso ao painel do ${group.name}`,
           text: [
             `Você tem uma conta no painel do site do ${group.name}.`,

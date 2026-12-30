@@ -282,7 +282,10 @@ alter table public.speaker_submissions
   add column if not exists unsubscribe_token uuid not null default gen_random_uuid(),
   -- Quando a cópia por e-mail saiu para a comunidade e os Administradores
   -- (ACS-9). Preenchido por api/proposta.js; vazio = ninguém foi avisado.
-  add column if not exists notified_at timestamptz;
+  add column if not exists notified_at timestamptz,
+  -- Envio em andamento. Vale 5 minutos: se o servidor cair no meio, a proposta
+  -- volta a aparecer como "sem cópia" e pode ser reenviada.
+  add column if not exists copy_claimed_at timestamptz;
 
 -- Um endereço só, e com cara de e-mail. O formulário do site já confere, mas
 -- quem chama a API por fora poderia gravar "a@x.com, b@y.com" e fazer o Mailing
@@ -370,6 +373,7 @@ create policy "public can insert with consent"
     and deleted_by is null
     and deleted_by_name is null
     and notified_at is null
+    and copy_claimed_at is null
   );
 
 -- Painel administrativo (/admin): só quem tem o menu Palestrantes no perfil
@@ -694,6 +698,35 @@ as $$
   where p.is_admin and u.email is not null;
 $$;
 
+-- Reserva uma proposta para enviar a cópia (ACS-9). Volta vazio se ela já foi,
+-- está indo agora ou foi excluída. O limite por dia segura uma enxurrada de
+-- propostas falsas antes que ela gaste a cota do Gmail; o lock faz pedidos
+-- simultâneos contarem um de cada vez.
+create or replace function public.claim_submission_copy(target uuid, daily_limit int)
+returns setof public.speaker_submissions
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  perform pg_advisory_xact_lock(hashtext('claim_submission_copy'));
+  if (
+    select count(*) from public.speaker_submissions s
+    where greatest(s.notified_at, s.copy_claimed_at) > now() - interval '1 day'
+  ) >= daily_limit then
+    raise exception 'daily_limit';
+  end if;
+  return query
+    update public.speaker_submissions s
+    set copy_claimed_at = now()
+    where s.id = target
+      and s.notified_at is null
+      and s.deleted_at is null
+      and (s.copy_claimed_at is null or s.copy_claimed_at < now() - interval '5 minutes')
+    returning s.*;
+end;
+$$;
+
 -- Endereço e token de descadastro dos escolhidos no Mailing (ACS-8). Confere de
 -- novo na hora do envio: quem saiu ou foi excluído depois de a tela abrir não
 -- recebe.
@@ -719,6 +752,8 @@ $$;
 
 revoke execute on function public.admin_emails() from public, anon, authenticated;
 revoke execute on function public.mailing_targets(uuid[], uuid[]) from public, anon, authenticated;
+revoke execute on function public.claim_submission_copy(uuid, int) from public, anon, authenticated;
+grant execute on function public.claim_submission_copy(uuid, int) to service_role;
 grant execute on function public.admin_emails() to service_role;
 grant execute on function public.mailing_targets(uuid[], uuid[]) to service_role;
 

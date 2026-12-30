@@ -40,7 +40,7 @@ export const POST = jsonHandler(async (request, body) => {
       targets.data.map((person) => {
         const leave = `${group.url}/descadastrar#${person.unsubscribe_token}`;
         return send({
-          to: person.email,
+          to: [person.email],
           subject,
           text: `${message}\n\n--\n${group.name}\nPara parar de receber estes e-mails: ${leave}`,
           list: { unsubscribe: { url: leave, comment: 'Parar de receber' } },

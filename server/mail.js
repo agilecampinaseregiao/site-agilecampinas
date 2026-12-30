@@ -7,8 +7,13 @@ import { HttpError } from './http.js';
 
 export const mailReady = () => Boolean(process.env.GMAIL_APP_PASSWORD || process.env.SMTP_URL);
 
+// Endereço como objeto é sempre uma pessoa só. Como texto, o nodemailer divide
+// nas vírgulas, e um cadastro mal-intencionado viraria vários destinatários.
+const single = (address) => ({ name: '', address });
+
 /**
- * Abre a conexão, entrega uma função de envio e fecha no fim.
+ * Abre a conexão, entrega uma função de envio e fecha no fim. `to` e `bcc` são
+ * listas de endereços.
  * SMTP_URL (smtps://usuario:senha@servidor) troca o Gmail por outro provedor;
  * os testes usam um servidor de mentira.
  */
@@ -29,7 +34,14 @@ export async function withMailer(run) {
     },
   );
   try {
-    return await run((message) => transport.sendMail({ from: { name: group.name, address: account }, ...message }));
+    return await run(({ to, bcc = [], ...message }) =>
+      transport.sendMail({
+        from: { name: group.name, address: account },
+        to: to.map(single),
+        bcc: bcc.map(single),
+        ...message,
+      }),
+    );
   } finally {
     transport.close();
   }
