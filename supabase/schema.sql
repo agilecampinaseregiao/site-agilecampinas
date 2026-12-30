@@ -3,10 +3,10 @@
 -- segurança: qualquer pessoa pode ENVIAR uma proposta (insert), ninguém
 -- de fora consegue LER as propostas dos outros (sem policy de select).
 
--- Precisa vir primeiro no arquivo: as policies "admins can ..." mais abaixo
--- chamam public.is_admin(), que só pode ser referenciada em CREATE POLICY se
--- já existir no banco nesse ponto do script (senão: "function public.is_admin
--- does not exist").
+-- Precisa vir primeiro no arquivo: as policies mais abaixo chamam
+-- public.is_admin() e public.can_access(), que só podem ser referenciadas em
+-- CREATE POLICY se já existirem no banco nesse ponto do script (senão:
+-- "function public.is_admin does not exist").
 
 -- Perfil de cada usuário do painel (nome de exibição, avatar) — cada um só
 -- enxerga e edita o próprio perfil. A senha e o e-mail de login continuam
@@ -65,6 +65,72 @@ as $$
   select coalesce((select is_admin from public.profiles where id = user_id), false);
 $$;
 
+-- Perfis de acesso de quem NÃO é Administrador (ACS-7). Cada perfil tem a
+-- lista de menus que enxerga, editada em /admin/usuarios. Administrador não é
+-- uma linha daqui: é profiles.is_admin = true e vê tudo, sempre. Um perfil
+-- novo no futuro é só mais uma linha nesta tabela.
+-- "usuarios" fica de fora da lista permitida de propósito: cuidar de acesso é
+-- exclusivo de Administrador, e o banco recusa dar esse menu a outro perfil.
+create table if not exists public.panel_roles (
+  id text primary key,
+  name text not null,
+  menus text[] not null default '{}'
+);
+
+alter table public.panel_roles
+  drop constraint if exists panel_roles_menus_check;
+alter table public.panel_roles
+  add constraint panel_roles_menus_check
+  check (menus <@ array['palestrantes', 'eventos', 'mailing', 'dashboard']);
+
+-- "do nothing": rodar este script de novo não desfaz os menus já escolhidos.
+insert into public.panel_roles (id, name, menus)
+values ('operador', 'Operador', array['palestrantes', 'eventos', 'dashboard'])
+on conflict (id) do nothing;
+
+-- Conta sem is_admin e sem role_id existe, mas não entra no painel.
+alter table public.profiles
+  add column if not exists role_id text references public.panel_roles (id);
+
+-- A pergunta que todas as policies do painel fazem: quem está chamando pode
+-- usar este menu? Consulta o banco a cada chamada, então tirar um menu ou um
+-- acesso vale na hora, mesmo para quem já está logado.
+create or replace function public.can_access(menu text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select exists (
+    select 1
+    from public.profiles p
+    left join public.panel_roles r on r.id = p.role_id
+    where p.id = auth.uid()
+      and (p.is_admin or can_access.menu = any (r.menus))
+  );
+$$;
+
+alter table public.panel_roles enable row level security;
+
+drop policy if exists "users can read own role" on public.panel_roles;
+create policy "users can read own role"
+  on public.panel_roles
+  for select
+  to authenticated
+  using (
+    public.is_admin(auth.uid())
+    or id = (select role_id from public.profiles where profiles.id = auth.uid())
+  );
+
+drop policy if exists "admins can edit roles" on public.panel_roles;
+create policy "admins can edit roles"
+  on public.panel_roles
+  for update
+  to authenticated
+  using (public.is_admin(auth.uid()))
+  with check (public.is_admin(auth.uid()));
+
 create or replace function public.lock_profiles_is_admin()
 returns trigger
 language plpgsql
@@ -72,15 +138,18 @@ set search_path = public, pg_temp
 as $$
 begin
   -- Roda pra qualquer escrita que passe pela API do Supabase (PostgREST usa
-  -- o role "anon" ou "authenticated"); uma sessão rodada direto no SQL
-  -- Editor do dashboard usa outro role e não cai aqui — é assim que o
-  -- próprio responsável promove um admin de verdade (veja instrução no
-  -- card AUPS-18).
-  if current_setting('role', true) in ('anon', 'authenticated') then
+  -- o role "anon" ou "authenticated"): só um Administrador muda o acesso de
+  -- alguém. O SQL Editor do dashboard usa outro role e não cai aqui — é assim
+  -- que se cria o primeiro Administrador (passo 8 do SETUP.md).
+  if current_setting('role', true) in ('anon', 'authenticated')
+    and not public.is_admin(auth.uid())
+  then
     if tg_op = 'INSERT' then
       new.is_admin := false;
+      new.role_id := null;
     elsif tg_op = 'UPDATE' then
       new.is_admin := old.is_admin;
+      new.role_id := old.role_id;
     end if;
   end if;
   return new;
@@ -91,6 +160,91 @@ drop trigger if exists profiles_lock_is_admin on public.profiles;
 create trigger profiles_lock_is_admin
   before insert or update on public.profiles
   for each row execute function public.lock_profiles_is_admin();
+
+-- O painel nunca fica sem Administrador (ACS-6). Vale para qualquer caminho:
+-- painel, API, SQL Editor e exclusão da conta em Authentication > Users (que
+-- apaga o perfil em cascata). Para trocar o único Administrador, promova o
+-- novo antes. O lock põe na fila dois rebaixamentos simultâneos: sem ele, cada
+-- um veria o outro ainda como Administrador e os dois passariam.
+create or replace function public.keep_last_admin()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if old.is_admin and (tg_op = 'DELETE' or not new.is_admin) then
+    perform pg_advisory_xact_lock(hashtext('profiles_keep_last_admin'));
+    if not exists (select 1 from public.profiles where is_admin and id <> old.id) then
+      raise exception 'last_admin' using hint = 'Promova outra pessoa a Administrador antes.';
+    end if;
+  end if;
+  return case when tg_op = 'DELETE' then old else new end;
+end;
+$$;
+
+drop trigger if exists profiles_keep_last_admin on public.profiles;
+create trigger profiles_keep_last_admin
+  before update or delete on public.profiles
+  for each row execute function public.keep_last_admin();
+
+-- Lista de contas para /admin/usuarios. O e-mail mora em auth.users, que a API
+-- não expõe; por isso uma função, que só responde a Administrador. Conta sem
+-- perfil também aparece, para poder ser liberada.
+create or replace function public.panel_users()
+returns table (
+  id uuid,
+  email text,
+  display_name text,
+  is_admin boolean,
+  role_id text,
+  created_at timestamptz,
+  last_sign_in_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if not public.is_admin(auth.uid()) then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  return query
+    select u.id, u.email::text, p.display_name, coalesce(p.is_admin, false), p.role_id, u.created_at, u.last_sign_in_at
+    from auth.users u
+    left join public.profiles p on p.id = u.id
+    order by coalesce(p.is_admin, false) desc, p.role_id nulls last, lower(u.email::text);
+end;
+$$;
+
+-- Único caminho do painel para dar, trocar ou tirar acesso. make_admin = false
+-- e new_role = null tira o acesso, sem apagar a conta.
+create or replace function public.set_panel_access(target uuid, make_admin boolean, new_role text default null)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if not public.is_admin(auth.uid()) then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  insert into public.profiles (id, is_admin, role_id)
+  values (target, make_admin, case when make_admin then null else new_role end)
+  on conflict (id) do update
+    set is_admin = excluded.is_admin,
+        role_id = excluded.role_id,
+        updated_at = now();
+end;
+$$;
+
+revoke execute on function public.panel_users() from public, anon;
+revoke execute on function public.set_panel_access(uuid, boolean, text) from public, anon;
+revoke execute on function public.can_access(text) from public, anon;
+grant execute on function public.panel_users() to authenticated;
+grant execute on function public.set_panel_access(uuid, boolean, text) to authenticated;
+grant execute on function public.can_access(text) to authenticated;
 
 create table if not exists public.speaker_submissions (
   id uuid primary key default gen_random_uuid(),
@@ -137,32 +291,41 @@ alter table public.speaker_submissions
 alter table public.speaker_submissions enable row level security;
 
 drop policy if exists "public can insert with consent" on public.speaker_submissions;
+-- Proposta nova entra sempre como pendente (ACS-3): sem isto, quem chamasse a
+-- API por fora do formulário poderia mandar a própria proposta já avaliada.
 create policy "public can insert with consent"
   on public.speaker_submissions
   for insert
   to anon
-  with check (consent = true);
+  with check (
+    consent = true
+    and status = 'pending'
+    and review_notes is null
+    and reviewed_at is null
+  );
 
--- Painel administrativo (/admin): só quem tiver profiles.is_admin = true pode
--- ler e avaliar as propostas (ver bloco "is_admin" mais abaixo). Isto NÃO
--- depende só de "authenticated" — autocadastro de conta, se estiver ligado
--- no projeto Supabase, não basta mais pra acessar o painel.
+-- Painel administrativo (/admin): só quem tem o menu Palestrantes no perfil
+-- (ou é Administrador) lê e avalia as propostas; ver can_access() no topo.
+-- Isto NÃO depende só de "authenticated" — autocadastro de conta, se estiver
+-- ligado no projeto Supabase, não basta pra acessar o painel.
 drop policy if exists "authenticated can read submissions" on public.speaker_submissions;
 drop policy if exists "admins can read submissions" on public.speaker_submissions;
-create policy "admins can read submissions"
+drop policy if exists "menu can read submissions" on public.speaker_submissions;
+create policy "menu can read submissions"
   on public.speaker_submissions
   for select
   to authenticated
-  using (public.is_admin(auth.uid()));
+  using (public.can_access('palestrantes'));
 
 drop policy if exists "authenticated can review submissions" on public.speaker_submissions;
 drop policy if exists "admins can review submissions" on public.speaker_submissions;
-create policy "admins can review submissions"
+drop policy if exists "menu can review submissions" on public.speaker_submissions;
+create policy "menu can review submissions"
   on public.speaker_submissions
   for update
   to authenticated
-  using (public.is_admin(auth.uid()))
-  with check (public.is_admin(auth.uid()));
+  using (public.can_access('palestrantes'))
+  with check (public.can_access('palestrantes'));
 
 -- Cache dos eventos públicos da Sympla, sincronizado periodicamente por
 -- scripts/sync-sympla.mjs (rodando via GitHub Actions, usando a service role
@@ -213,12 +376,13 @@ create policy "public can read manual events"
 
 drop policy if exists "authenticated can manage manual events" on public.manual_events;
 drop policy if exists "admins can manage manual events" on public.manual_events;
-create policy "admins can manage manual events"
+drop policy if exists "menu can manage manual events" on public.manual_events;
+create policy "menu can manage manual events"
   on public.manual_events
   for all
   to authenticated
-  using (public.is_admin(auth.uid()))
-  with check (public.is_admin(auth.uid()));
+  using (public.can_access('eventos'))
+  with check (public.can_access('eventos'));
 
 -- Histórico diário do total de eventos publicados na Sympla, capturado por
 -- scripts/sync-sympla.mjs (service role key) a partir da data em que este
@@ -237,11 +401,12 @@ alter table public.events_count_history enable row level security;
 
 drop policy if exists "authenticated can read events count history" on public.events_count_history;
 drop policy if exists "admins can read events count history" on public.events_count_history;
-create policy "admins can read events count history"
+drop policy if exists "menu can read events count history" on public.events_count_history;
+create policy "menu can read events count history"
   on public.events_count_history
   for select
   to authenticated
-  using (public.is_admin(auth.uid()));
+  using (public.can_access('dashboard'));
 
 -- Cadastro de newsletter no site público (Contact.astro) — a Sympla não
 -- expõe e-mail de comprador nenhum, então essa é a única lista própria de
@@ -265,11 +430,31 @@ create policy "public can insert with consent"
 
 drop policy if exists "authenticated can read newsletter subscribers" on public.newsletter_subscribers;
 drop policy if exists "admins can read newsletter subscribers" on public.newsletter_subscribers;
-create policy "admins can read newsletter subscribers"
+drop policy if exists "menu can read newsletter subscribers" on public.newsletter_subscribers;
+create policy "menu can read newsletter subscribers"
   on public.newsletter_subscribers
   for select
   to authenticated
-  using (public.is_admin(auth.uid()));
+  using (public.can_access('mailing'));
+
+-- Candidatos do Call for Papers como destinatários do Mailing: só nome, e-mail
+-- e status. Quem tem Mailing mas não tem Palestrantes não vê a proposta, o
+-- WhatsApp nem as notas internas.
+create or replace function public.mailing_candidates()
+returns table (id uuid, name text, email text, status text)
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select s.id, s.name, s.email, s.status
+  from public.speaker_submissions s
+  where public.can_access('mailing')
+  order by s.created_at desc;
+$$;
+
+revoke execute on function public.mailing_candidates() from public, anon;
+grant execute on function public.mailing_candidates() to authenticated;
 
 -- Campanhas de crescimento (ex.: "dobrar membros em 30 dias"), cadastradas
 -- e geridas só pelo painel (/admin/campanhas) — não tem leitura pública,
@@ -296,9 +481,9 @@ create policy "admins can manage campaigns"
   using (public.is_admin(auth.uid()))
   with check (public.is_admin(auth.uid()));
 
--- Tabela profiles, is_admin() e o trigger que trava a coluna contra
--- auto-escalonamento já foram criados no topo deste arquivo (precisam vir
--- antes das policies "admins can ..." acima, que chamam public.is_admin()).
+-- Tabela profiles, is_admin(), can_access() e os triggers que protegem o acesso
+-- já foram criados no topo deste arquivo (precisam vir antes das policies
+-- acima, que chamam essas funções).
 
 -- Permissões de tabela para a API. Desde 2026 o Supabase não libera mais
 -- tabela nova sozinho (erro 42501, "permission denied for table"): sem isto,
@@ -308,8 +493,12 @@ grant select on public.group_content, public.manual_events to anon;
 grant insert on public.speaker_submissions, public.newsletter_subscribers to anon;
 
 grant select, insert, update on public.profiles to authenticated;
+grant select on public.panel_roles to authenticated;
+grant update (menus) on public.panel_roles to authenticated;
 grant select, update on public.speaker_submissions to authenticated;
 grant select on public.newsletter_subscribers, public.events_count_history to authenticated;
 grant select, insert, update, delete on public.manual_events, public.campaigns to authenticated;
 
 grant select, insert, update on public.group_content, public.events_count_history to service_role;
+-- Funções do servidor (pasta api/): gravam o nome de quem é cadastrado.
+grant select, insert, update on public.profiles to service_role;
