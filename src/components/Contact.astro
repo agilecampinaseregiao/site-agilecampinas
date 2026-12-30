@@ -77,7 +77,8 @@ import { site } from '../data/site.config';
 
     submitButton.disabled = false;
 
-    if (error) {
+    // 23505 = e-mail já cadastrado. Para quem se inscreve, é sucesso do mesmo jeito.
+    if (error && error.code !== '23505') {
       status.textContent = 'Algo deu errado ao cadastrar. Tenta de novo em instantes.';
       status.classList.add('error');
       return;

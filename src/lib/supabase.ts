@@ -12,4 +12,8 @@ const supabaseAnonKey = import.meta.env.PUBLIC_SUPABASE_ANON_KEY;
 export const supabase = createClient(
   supabaseUrl || 'https://placeholder.invalid',
   supabaseAnonKey || 'placeholder-anon-key',
+  // O site público é sempre visitante anônimo. Se usasse a sessão de quem está
+  // logado no painel, essa pessoa cairia nas policies de "authenticated" e não
+  // veria os eventos nem conseguiria enviar os formulários públicos.
+  { auth: { persistSession: window.location.pathname.startsWith('/admin') } },
 );

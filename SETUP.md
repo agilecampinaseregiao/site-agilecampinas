@@ -143,7 +143,19 @@ tela de `src/pages/admin/`. Para habilitar:
    está ativado.
 3. 👤 Em **Authentication → Users → Add user**, crie uma conta para cada
    pessoa da organização que vai usar o painel.
-4. Acesse `/admin` e entre com esse e-mail e senha.
+4. 👤 Torne essa conta administradora. Só dá para fazer pelo **SQL Editor** do
+   Supabase, de propósito: assim ninguém se promove pelo site. Troque o
+   e-mail e rode:
+   ```sql
+   insert into public.profiles (id, is_admin)
+   select id, true from auth.users where email = 'email-da-conta@exemplo.com'
+   on conflict (id) do update set is_admin = true
+   returning id, is_admin;
+   ```
+   Tem que voltar uma linha com `is_admin = true`. Se não voltar nenhuma, o
+   e-mail não bate com o do passo 3.
+5. Acesse `/admin` e entre com esse e-mail e senha. Se aparecer que a conta
+   "ainda não é administradora", falta o passo 4.
 
 ## 9. Checklist antes de divulgar o site
 

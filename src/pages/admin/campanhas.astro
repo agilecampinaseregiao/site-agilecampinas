@@ -92,7 +92,7 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
     }
 
     function statusOf(campaign: Campaign): 'ativa' | 'encerrada' | 'futura' {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = new Date().toLocaleDateString('en-CA'); // AAAA-MM-DD no fuso local
       if (today < campaign.start_date) return 'futura';
       if (today > campaign.end_date) return 'encerrada';
       return 'ativa';

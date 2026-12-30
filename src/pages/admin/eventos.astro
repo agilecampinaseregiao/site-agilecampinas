@@ -95,6 +95,12 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
       });
     }
 
+    // O banco guarda em UTC; o campo datetime-local espera o horário local.
+    function toLocalInput(iso: string) {
+      const date = new Date(iso);
+      return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+    }
+
     function showForm() {
       form.hidden = false;
       newButton.hidden = true;
@@ -112,7 +118,7 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
       showForm();
       (form.elements.namedItem('id') as HTMLInputElement).value = event.id;
       (form.elements.namedItem('title') as HTMLInputElement).value = event.title;
-      (form.elements.namedItem('date_time') as HTMLInputElement).value = event.date_time.slice(0, 16);
+      (form.elements.namedItem('date_time') as HTMLInputElement).value = toLocalInput(event.date_time);
       (form.elements.namedItem('source') as HTMLSelectElement).value = event.source;
       (form.elements.namedItem('venue_name') as HTMLInputElement).value = event.venue_name ?? '';
       (form.elements.namedItem('event_url') as HTMLInputElement).value = event.event_url ?? '';

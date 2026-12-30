@@ -1,5 +1,6 @@
 ---
 import AdminLayout from '../../layouts/AdminLayout.astro';
+import { site } from '../../data/site.config';
 ---
 
 <AdminLayout title="Mailing">
@@ -33,7 +34,7 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
     <p class="admin-loading">Carregando inscritos…</p>
   </div>
 
-  <form id="mailing-form" class="admin-form">
+  <form id="mailing-form" class="admin-form" data-account={site.contactEmail}>
     <div class="form-grid">
       <div class="field full">
         <label for="subject">Assunto <span>*</span></label>
@@ -50,7 +51,7 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
     </div>
     <p class="admin-note">
       O e-mail é só preparado aqui — nada é enviado automaticamente. Ao
-      clicar, abre uma nova aba do Gmail (conta aws.ug.rmp@gmail.com) já com
+      clicar, abre uma nova aba do Gmail (conta {site.contactEmail}) já com
       destinatários (em cópia oculta), assunto e mensagem preenchidos, pra
       você revisar e clicar em Enviar lá.
     </p>
@@ -208,6 +209,7 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
       }
 
       const gmailUrl = new URL('https://mail.google.com/mail/?view=cm&fs=1&tf=1');
+      gmailUrl.searchParams.set('authuser', form.dataset.account!);
       gmailUrl.searchParams.set('bcc', bcc);
       gmailUrl.searchParams.set('su', subject);
       gmailUrl.searchParams.set('body', body);

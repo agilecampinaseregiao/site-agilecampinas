@@ -41,7 +41,8 @@ const menu = [
   },
 ];
 
-const currentPath = Astro.url.pathname;
+// No build a página é /admin/eventos/ (com barra); no dev, sem.
+const currentPath = Astro.url.pathname.replace(/\/$/, '');
 ---
 
 <!doctype html>
@@ -144,6 +145,8 @@ const currentPath = Astro.url.pathname;
         supabase.auth.signOut();
       });
 
+      let loginUrl = '/admin/login';
+
       (async () => {
         const { data } = await supabase.auth.getSession();
         if (!data.session) {
@@ -153,18 +156,23 @@ const currentPath = Astro.url.pathname;
 
         const user = data.session.user;
 
-        const { data: profile } = await supabase
+        const { data: profile, error } = await supabase
           .from('profiles')
           .select('display_name, avatar_emoji, is_admin')
           .eq('id', user.id)
           .maybeSingle();
 
+        // Falha de rede ou de banco não é falta de permissão: não desloga.
+        // Cada tela mostra o próprio erro ao carregar.
+        if (error) return;
+
         // A checagem de verdade é a RLS (profiles.is_admin, via policies no
         // schema.sql) — isto aqui só evita mostrar a casca do painel pra
         // quem não é admin antes de qualquer chamada à API falhar sozinha.
         if (!profile?.is_admin) {
+          loginUrl = '/admin/login?sem-acesso';
           await supabase.auth.signOut();
-          window.location.href = '/admin/login';
+          window.location.href = loginUrl;
           return;
         }
 
@@ -179,7 +187,7 @@ const currentPath = Astro.url.pathname;
 
       supabase.auth.onAuthStateChange((event) => {
         if (event === 'SIGNED_OUT') {
-          window.location.href = '/admin/login';
+          window.location.href = loginUrl;
         }
       });
     </script>

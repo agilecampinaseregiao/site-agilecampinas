@@ -148,17 +148,21 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
         button.addEventListener('click', async () => {
           const id = button.dataset.id!;
           const action = button.dataset.action as Submission['status'];
+          const notes = list.querySelector<HTMLTextAreaElement>(`[data-notes="${id}"]`)!.value;
           button.disabled = true;
 
+          // A nota vai junto: a lista é redesenhada em seguida e apagaria o
+          // que foi digitado sem clicar em "Salvar nota".
           const { error } = await supabase
             .from('speaker_submissions')
-            .update({ status: action, reviewed_at: new Date().toISOString() })
+            .update({ status: action, review_notes: notes || null, reviewed_at: new Date().toISOString() })
             .eq('id', id);
 
           if (!error) {
             const submission = submissions.find((s) => s.id === id);
             if (submission) {
               submission.status = action;
+              submission.review_notes = notes || null;
               submission.reviewed_at = new Date().toISOString();
             }
             render();
