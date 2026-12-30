@@ -7,7 +7,7 @@ do $$ begin
 end $$;
 create schema auth;
 create table auth.users (id uuid primary key default gen_random_uuid(), email varchar unique, password text, otp text, created_at timestamptz default now(), last_sign_in_at timestamptz);
-create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claims', true)::json->>'sub','')::uuid $$;
+create function auth.uid() returns uuid language sql stable as $$ select (nullif(current_setting('request.jwt.claims', true), '')::json->>'sub')::uuid $$;
 grant usage on schema auth to anon, authenticated, service_role;
 grant usage on schema public to anon, authenticated, service_role;
 -- como o Supabase faz por padrão com funções novas
