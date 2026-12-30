@@ -1,0 +1,302 @@
+---
+// Destaque do topo. Três estados, todos com a mesma altura reservada em
+// global.css para a página não pular quando os dados chegam:
+//   1. há evento em aberto   -> carrossel com até 3, do mais próximo ao mais distante
+//   2. só há evento passado  -> banner com os últimos encontros
+//   3. sem dados ou sem JS   -> o convite estático abaixo
+import { site } from '../data/site.config';
+---
+
+<section class="spotlight wrap" id="inicio" aria-label="Eventos em destaque">
+  <div class="spotlight-stage" id="spotlight-stage">
+    <div class="spotlight-banner spotlight-fallback">
+      <div class="spotlight-intro">
+        <p class="kicker">NOSSOS ENCONTROS</p>
+        <h2>Venha trocar ideia com a comunidade</h2>
+        <p>Lean Coffee, Agile Beer e outros encontros em Campinas e região.</p>
+        <a class="button primary" href={site.sympla.producerUrl} target="_blank" rel="noopener">
+          Ver agenda na Sympla
+        </a>
+      </div>
+    </div>
+  </div>
+  <div class="spotlight-bar">
+    <a class="text-link" href="#eventos">Todos os eventos ↓</a>
+    <div class="spotlight-controls" id="spotlight-controls" hidden></div>
+  </div>
+</section>
+
+<script>
+  import { EVENT_TIME_ZONE, watchEvents, type SiteEvent, type SplitEvents } from '../lib/events';
+
+  const MAX_SLIDES = 3;
+  const MAX_PAST = 3;
+  const ROTATE_MS = 7000;
+
+  const section = document.getElementById('inicio')!;
+  const stage = document.getElementById('spotlight-stage')!;
+  const controls = document.getElementById('spotlight-controls')!;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  const longDate = new Intl.DateTimeFormat('pt-BR', {
+    weekday: 'long',
+    day: '2-digit',
+    month: 'long',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: EVENT_TIME_ZONE,
+  });
+  const shortDate = new Intl.DateTimeFormat('pt-BR', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: EVENT_TIME_ZONE,
+  });
+
+  function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = '') {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    return node;
+  }
+
+  function externalLink(className: string, href: string, text = '') {
+    const link = el('a', className, text);
+    link.href = href;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    return link;
+  }
+
+  // Sem foto, ou se ela não carregar, fica o símbolo do grupo no fundo (CSS).
+  function buildMedia(event: SiteEvent, eager = false) {
+    const media = el('div', 'spotlight-media');
+    if (event.photoUrl) {
+      const img = el('img');
+      img.alt = '';
+      img.loading = eager ? 'eager' : 'lazy';
+      img.addEventListener('error', () => img.remove());
+      img.src = event.photoUrl;
+      media.appendChild(img);
+    }
+    return media;
+  }
+
+  function buildSlide(event: SiteEvent, index: number, total: number) {
+    const slide = el('div', 'spotlight-slide');
+    if (total > 1) {
+      slide.setAttribute('role', 'group');
+      slide.setAttribute('aria-roledescription', 'slide');
+      slide.setAttribute('aria-label', `${index + 1} de ${total}`);
+    }
+
+    const body = el('div', 'spotlight-body');
+    body.append(
+      el('p', 'kicker', index === 0 ? 'PRÓXIMO EVENTO' : 'EM BREVE'),
+      el('h2', '', event.title),
+      el('p', 'spotlight-date', longDate.format(new Date(event.dateTime!))),
+    );
+    if (event.venueName) body.appendChild(el('p', 'spotlight-venue', event.venueName));
+    if (event.eventUrl) {
+      const isSympla = !event.source || event.source === 'Sympla';
+      const cta = externalLink(
+        'button primary',
+        event.eventUrl,
+        isSympla ? 'Inscreva-se na Sympla' : 'Ver evento',
+      );
+      cta.setAttribute('aria-label', `${cta.textContent}: ${event.title}`);
+      body.appendChild(cta);
+    }
+
+    slide.append(buildMedia(event, index === 0), body);
+    return slide;
+  }
+
+  function iconButton(label: string, path: string) {
+    const button = el('button', 'spotlight-button');
+    button.type = 'button';
+    button.setAttribute('aria-label', label);
+    button.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"></path></svg>`;
+    return button;
+  }
+
+  // Sobrevive ao redesenho: quem pausou continua pausado, no mesmo evento.
+  const reader: { paused: boolean; event?: SiteEvent } = { paused: reducedMotion.matches };
+
+  // Tudo que o carrossel liga (timer, listeners) morre junto com este signal
+  // quando o topo é redesenhado.
+  function renderCarousel(events: SiteEvent[], signal: AbortSignal) {
+    const slides = events.map((event, i) => buildSlide(event, i, events.length));
+    const track = el('div', 'spotlight-track');
+    track.append(...slides);
+    stage.replaceChildren(track);
+
+    if (slides.length < 2) return;
+
+    section.setAttribute('aria-roledescription', 'carrossel');
+
+    let current = 0;
+    let hovering = section.matches(':hover') && window.matchMedia('(hover: hover)').matches;
+    let touching = false;
+    let dragged = false;
+    let timer: number | undefined;
+
+    const previous = iconButton('Evento anterior', 'm15 18-6-6 6-6');
+    const next = iconButton('Próximo evento', 'm9 18 6-6-6-6');
+    const toggle = iconButton('', '');
+    // Leitor de tela: anuncia só a troca feita pela pessoa, nunca a automática.
+    const status = el('p', 'sr-only');
+    status.setAttribute('role', 'status');
+    const dots = events.map((event, i) => {
+      const dot = el('button', 'spotlight-dot');
+      dot.type = 'button';
+      dot.setAttribute('aria-label', `Ir para o evento ${i + 1}: ${event.title}`);
+      dot.addEventListener('click', () => goByHand(i));
+      return dot;
+    });
+
+    function setCurrent(index: number) {
+      current = index;
+      reader.event = events[index];
+      slides.forEach((slide, i) => (slide.inert = i !== index));
+      dots.forEach((dot, i) =>
+        i === index ? dot.setAttribute('aria-current', 'true') : dot.removeAttribute('aria-current'),
+      );
+    }
+
+    function goTo(index: number, behavior: ScrollBehavior = 'smooth') {
+      dragged = false;
+      setCurrent((index + slides.length) % slides.length);
+      track.scrollTo({
+        left: current * track.clientWidth,
+        behavior: reducedMotion.matches ? 'instant' : behavior,
+      });
+    }
+
+    function schedule() {
+      window.clearInterval(timer);
+      // O foco no próprio botão de rotação não conta: senão "Retomar" não retomaria.
+      const focused = section.querySelector(':focus-visible');
+      if (reader.paused || hovering || touching || document.hidden || (focused && focused !== toggle)) return;
+      timer = window.setInterval(() => goTo(current + 1), ROTATE_MS);
+    }
+
+    function setPaused(value: boolean) {
+      reader.paused = value;
+      toggle.setAttribute('aria-label', value ? 'Retomar rotação automática' : 'Pausar rotação automática');
+      toggle.querySelector('path')!.setAttribute('d', value ? 'M7 4v16l13-8z' : 'M8 5v14M16 5v14');
+      schedule();
+    }
+
+    // Quem navega à mão está lendo: a rotação para e só volta pelo botão.
+    function movedByHand() {
+      setPaused(true);
+      status.textContent = `Evento ${current + 1} de ${events.length}: ${events[current].title}`;
+    }
+
+    function goByHand(index: number) {
+      goTo(index);
+      movedByHand();
+    }
+
+    previous.addEventListener('click', () => goByHand(current - 1));
+    next.addEventListener('click', () => goByHand(current + 1));
+    toggle.addEventListener('click', () => setPaused(!reader.paused));
+
+    // Arrastar com o dedo ou o trackpad: a rolagem nativa decide o slide. Rolar a
+    // página com o dedo sobre o carrossel não troca de índice, então não conta.
+    let settle: number | undefined;
+    track.addEventListener('scroll', () => {
+      window.clearTimeout(settle);
+      settle = window.setTimeout(() => {
+        const index = Math.round(track.scrollLeft / track.clientWidth);
+        if (signal.aborted || !dragged || index === current) return;
+        setCurrent(index);
+        movedByHand();
+      }, 120);
+    });
+    const touch = (value: boolean) => () => { touching = value; schedule(); };
+    track.addEventListener('touchstart', touch(true), { passive: true });
+    track.addEventListener('touchmove', () => { dragged = true; }, { passive: true });
+    track.addEventListener('wheel', () => { dragged = true; }, { passive: true });
+    track.addEventListener('touchend', touch(false));
+    track.addEventListener('touchcancel', touch(false));
+
+    section.addEventListener('pointerenter', (e) => {
+      if (e.pointerType === 'mouse') { hovering = true; schedule(); }
+    }, { signal });
+    section.addEventListener('pointerleave', () => { hovering = false; schedule(); }, { signal });
+    section.addEventListener('focusin', schedule, { signal });
+    section.addEventListener('focusout', () => window.setTimeout(schedule), { signal });
+    document.addEventListener('visibilitychange', schedule, { signal });
+    const resizing = new ResizeObserver(() => goTo(current, 'instant'));
+    resizing.observe(track);
+    signal.addEventListener('abort', () => {
+      window.clearInterval(timer);
+      resizing.disconnect();
+    });
+
+    const dotList = el('div', 'spotlight-dots');
+    dotList.append(...dots);
+    controls.append(previous, dotList, next);
+    if (!reducedMotion.matches) controls.appendChild(toggle);
+    controls.appendChild(status);
+    controls.hidden = false;
+
+    goTo(Math.max(0, events.indexOf(reader.event!)), 'instant');
+    setPaused(reader.paused);
+  }
+
+  function renderPast(events: SiteEvent[]) {
+    const banner = el('div', 'spotlight-banner');
+
+    const intro = el('div', 'spotlight-intro');
+    intro.append(
+      el('p', 'kicker', 'JÁ ACONTECEU'),
+      el('h2', '', 'Nossos últimos encontros'),
+      el('p', '', 'Nenhum evento em aberto agora. Veja o que rolou enquanto o próximo não chega.'),
+    );
+
+    const list = el('ul', 'spotlight-past');
+    for (const event of events) {
+      const card = event.eventUrl ? externalLink('', event.eventUrl) : el('div');
+      const text = el('div');
+      text.append(
+        el('p', 'spotlight-date', event.dateTime ? shortDate.format(new Date(event.dateTime)) : ''),
+        el('h3', '', event.title),
+      );
+      card.append(buildMedia(event, true), text);
+      const item = el('li');
+      item.appendChild(card);
+      list.appendChild(item);
+    }
+
+    banner.append(intro, list);
+    stage.replaceChildren(banner);
+  }
+
+  let abort = new AbortController();
+
+  function render({ upcoming, past }: SplitEvents) {
+    const hadFocus = stage.contains(document.activeElement) || controls.contains(document.activeElement);
+
+    abort.abort();
+    abort = new AbortController();
+    controls.replaceChildren();
+    controls.hidden = true;
+    section.removeAttribute('aria-roledescription');
+
+    if (upcoming.length > 0) {
+      renderCarousel(upcoming.slice(0, MAX_SLIDES), abort.signal);
+    } else if (past.length > 0) {
+      renderPast(past.slice(0, MAX_PAST));
+    }
+
+    if (hadFocus) section.querySelector<HTMLElement>('.spotlight-bar a')!.focus({ preventScroll: true });
+    window.__ugRetranslate?.();
+  }
+
+  watchEvents((events) => events && render(events)).catch(() => {
+    // Falha de rede: fica o convite estático já renderizado.
+  });
+</script>
