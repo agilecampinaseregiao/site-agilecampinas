@@ -93,6 +93,11 @@ scraping nem de conta paga.
    SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... SYMPLA_TOKEN=... node scripts/sync-sympla.mjs
    ```
 
+O topo da página usa os mesmos dados: um carrossel com até 3 eventos em
+aberto ou, sem nenhum, um banner com os últimos encontros. O que é "em aberto"
+é decidido na hora da visita (evento que já começou sai sozinho), sem esperar
+a próxima sincronização.
+
 O site lê a tabela `group_content` direto do navegador, sempre com o dado
 mais recente, sem precisar rebuildar. Se a API da Sympla mudar ou cair, o
 script falha **sem sobrescrever o cache** (os dados antigos continuam no ar)

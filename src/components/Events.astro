@@ -16,7 +16,7 @@ import { site } from '../data/site.config';
 </section>
 
 <script>
-  import { supabase } from '../lib/supabase';
+  import { EVENT_TIME_ZONE, watchEvents } from '../lib/events';
 
   const container = document.getElementById('events-content');
   const symplaProducerUrl = container.dataset.symplaUrl;
@@ -26,6 +26,7 @@ import { site } from '../data/site.config';
     month: 'long',
     hour: '2-digit',
     minute: '2-digit',
+    timeZone: EVENT_TIME_ZONE,
   });
 
   function renderEmpty(message) {
@@ -56,11 +57,13 @@ import { site } from '../data/site.config';
     grid.className = 'events-grid';
 
     for (const event of events) {
-      const card = document.createElement('a');
+      const card = document.createElement(event.eventUrl ? 'a' : 'div');
       card.className = 'event-card';
-      card.href = event.eventUrl;
-      card.target = '_blank';
-      card.rel = 'noopener';
+      if (event.eventUrl) {
+        card.href = event.eventUrl;
+        card.target = '_blank';
+        card.rel = 'noopener';
+      }
 
       if (event.photoUrl) {
         const photo = document.createElement('img');
@@ -138,53 +141,17 @@ import { site } from '../data/site.config';
     }
   }
 
-  function mapManualEvent(row) {
-    return {
-      title: row.title,
-      eventUrl: row.event_url,
-      dateTime: row.date_time,
-      venueName: row.venue_name,
-      photoUrl: row.photo_url,
-      source: row.source,
-    };
-  }
-
-  async function load() {
-    try {
-      const [{ data, error }, manualResult] = await Promise.all([
-        supabase.from('group_content').select('events').eq('id', 'main').maybeSingle(),
-        supabase.from('manual_events').select('*'),
-      ]);
-
-      if (error || !data) {
-        renderEmpty('Ainda não temos eventos sincronizados aqui.');
-        return;
-      }
-
-      const now = Date.now();
-      const manualEvents = (manualResult.data ?? []).map(mapManualEvent);
-      const manualUpcoming = manualEvents.filter((e) => new Date(e.dateTime).getTime() >= now);
-      const manualPast = manualEvents.filter((e) => new Date(e.dateTime).getTime() < now);
-
-      const upcoming = [...(data.events?.upcoming ?? []), ...manualUpcoming].sort(
-        (a, b) => new Date(a.dateTime).getTime() - new Date(b.dateTime).getTime(),
-      );
-      const past = [...(data.events?.past ?? []), ...manualPast].sort(
-        (a, b) => new Date(b.dateTime).getTime() - new Date(a.dateTime).getTime(),
-      );
-
-      if (upcoming.length === 0 && past.length === 0) {
-        renderEmpty('Nenhum evento no momento.');
-        return;
-      }
-
-      renderSplit(upcoming, past);
-    } catch {
-      renderEmpty('Não foi possível carregar os eventos agora.');
-    } finally {
-      window.__ugRetranslate?.();
+  watchEvents((events) => {
+    if (!events) {
+      renderEmpty('Ainda não temos eventos sincronizados aqui.');
+    } else if (events.upcoming.length === 0 && events.past.length === 0) {
+      renderEmpty('Nenhum evento no momento.');
+    } else {
+      renderSplit(events.upcoming, events.past);
     }
-  }
-
-  load();
+    window.__ugRetranslate?.();
+  }).catch(() => {
+    renderEmpty('Não foi possível carregar os eventos agora.');
+    window.__ugRetranslate?.();
+  });
 </script>
