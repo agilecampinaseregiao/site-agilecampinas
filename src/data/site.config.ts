@@ -21,6 +21,8 @@ export const site = {
     instagram: 'https://www.instagram.com/agilecampinas/',
     linkedin: 'https://www.linkedin.com/company/agilecampinas',
     facebook: 'https://www.facebook.com/agilecampinaseregiao',
+    // Convite do grupo, conferido em 31/12/2026. Se alguém redefinir o link no WhatsApp, trocar aqui.
+    whatsapp: 'https://chat.whatsapp.com/BiMYjg3qLmw5IKfFQGKOEH',
   },
 
   contactEmail: 'agilecampinaseregiao@gmail.com',
