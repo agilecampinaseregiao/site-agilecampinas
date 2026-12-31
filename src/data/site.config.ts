@@ -16,10 +16,13 @@ export const site = {
     'Realizamos encontros periódicos com palestras técnicas, cases reais e espaço para quem está dando os primeiros passos em agilidade. Todo mundo é bem-vindo — de quem nunca participou de uma dinâmica ágil até quem vive de coaching e facilitação.',
   ],
 
-  // TODO: confirmar/criar estas redes sociais.
+  // Perfis da comunidade, conferidos em 30/12/2026.
   social: {
-    instagram: 'https://instagram.com/agilecampinas',
-    linkedin: 'https://linkedin.com/company/agile-campinas',
+    instagram: 'https://www.instagram.com/agilecampinas/',
+    linkedin: 'https://www.linkedin.com/company/agilecampinas',
+    facebook: 'https://www.facebook.com/agilecampinaseregiao',
+    // Convite do grupo, conferido em 31/12/2026. Se alguém redefinir o link no WhatsApp, trocar aqui.
+    whatsapp: 'https://chat.whatsapp.com/BiMYjg3qLmw5IKfFQGKOEH',
   },
 
   contactEmail: 'agilecampinaseregiao@gmail.com',
@@ -27,7 +30,7 @@ export const site = {
   sympla: {
     // Página pública do produtor na Sympla, usada como link de "ver todos os
     // eventos" quando a lista sincronizada ainda está vazia (ver Events.astro
-    // e Hero.astro). TODO: confirmar a URL pública real do produtor.
+    // e Hero.astro).
     producerUrl: 'https://www.sympla.com.br/produtor/agilecampinas',
   },
 } as const;
