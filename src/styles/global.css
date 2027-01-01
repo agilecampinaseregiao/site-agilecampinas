@@ -1153,7 +1153,7 @@ body.translated-rtl {
 
 .submission-detail-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   gap: 0.9rem;
   margin-top: 1rem;
 }
