@@ -748,6 +748,7 @@ html[data-theme='dark'] .icon-moon { display: none; }
 
 .footer-social {
   display: flex;
+  flex-wrap: wrap;
   gap: 1rem;
 }
 

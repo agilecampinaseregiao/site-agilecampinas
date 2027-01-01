@@ -36,11 +36,9 @@ site ficam em `src/data/group.js`. O resto (tagline, textos, redes) fica em
 
 - `history` — os dois parágrafos de "Quem somos" estão com um texto genérico
   sobre a comunidade; revise com a liderança do grupo.
-- `social.instagram` / `social.linkedin` — estão com URLs de exemplo
-  (`instagram.com/agilecampinas`, `linkedin.com/company/agile-campinas`);
-  confirme se essas contas existem ou passe as reais.
-- `sympla.producerUrl` — URL pública da página do produtor na Sympla (usada
-  como link de "ver todos os eventos"); confirme a URL real.
+
+As redes sociais (`social`) e a página da Sympla (`sympla.producerUrl`) já são
+as reais, conferidas em 30/12/2026.
 
 ## 3. 🤖 Logo e favicon
 
@@ -202,8 +200,7 @@ funciona, mas o cadastro de usuário não.
 
 - [ ] Logo e favicon reais (hoje `public/logo.png` e `public/favicon.png`
       não existem — substitua os placeholders assim que tiver a arte).
-- [ ] Confirmar/ajustar `history`, `social` e `sympla.producerUrl` em
-      `site.config.ts` (passo 2).
+- [ ] Confirmar/ajustar `history` em `site.config.ts` (passo 2).
 - [ ] Enviar uma proposta de teste pelo Call for Papers e confirmar em
       **Table Editor → speaker_submissions** no Supabase.
 - [ ] Rodar o GitHub Action "Sync Sympla data" manualmente uma vez e
