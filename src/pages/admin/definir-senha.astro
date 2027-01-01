@@ -1,0 +1,103 @@
+---
+// Destino do link que o Administrador gera em /admin/usuarios: a pessoa cria a
+// própria senha. Fora do AdminLayout, porque quem chega aqui ainda não entrou.
+import { site } from '../../data/site.config';
+import '../../styles/global.css';
+---
+
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="icon" href="/favicon.png" type="image/png" />
+    <title>Criar senha · Painel {site.shortName}</title>
+    <script is:inline>
+      (function () {
+        var saved = localStorage.getItem('theme');
+        document.documentElement.dataset.theme = saved === 'dark' ? 'dark' : 'light';
+      })();
+    </script>
+  </head>
+  <body class="admin-login-body">
+    <main class="admin-login-card">
+      <p class="kicker">PAINEL INTERNO</p>
+      <h1>Criar senha</h1>
+      <p>Escolha a senha que você vai usar para entrar no painel do {site.shortName}.</p>
+
+      <form id="password-form">
+        <div class="field">
+          <label for="new_password">Senha</label>
+          <input id="new_password" type="password" minlength="8" required autocomplete="new-password" />
+        </div>
+        <div class="field">
+          <label for="confirm_password">Repita a senha</label>
+          <input id="confirm_password" type="password" minlength="8" required autocomplete="new-password" />
+        </div>
+        <button class="button primary submit-button" type="submit">Salvar e entrar</button>
+        <p class="form-status" id="password-status" role="status"></p>
+      </form>
+    </main>
+
+    <script>
+      import { supabase } from '../../lib/supabase';
+
+      const form = document.getElementById('password-form') as HTMLFormElement;
+      const status = document.getElementById('password-status') as HTMLParagraphElement;
+      const button = form.querySelector<HTMLButtonElement>('.submit-button')!;
+      const token = window.location.hash.slice(1);
+      let linkUsed = false;
+
+      const EXPIRED = 'Este link venceu ou já foi usado. Peça um novo a um Administrador do site.';
+
+      function showError(message: string) {
+        status.textContent = message;
+        status.className = 'form-status error';
+      }
+
+      if (!token) {
+        showError(EXPIRED);
+        button.disabled = true;
+      }
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const password = (document.getElementById('new_password') as HTMLInputElement).value;
+        if (password !== (document.getElementById('confirm_password') as HTMLInputElement).value) {
+          showError('As senhas não são iguais.');
+          return;
+        }
+
+        button.disabled = true;
+        status.textContent = '';
+
+        // O link só vale uma vez. Se a senha for recusada depois, a pessoa já
+        // entrou e pode tentar outra sem gastar o link de novo.
+        if (!linkUsed) {
+          const { error } = await supabase.auth.verifyOtp({ token_hash: token, type: 'recovery' });
+          if (error) {
+            const offline = error.status === undefined || error.status === 0 || error.status >= 500;
+            showError(offline ? 'Não deu para falar com o servidor agora. Tente de novo em instantes.' : EXPIRED);
+            button.disabled = !offline;
+            return;
+          }
+          linkUsed = true;
+        }
+
+        const { error } = await supabase.auth.updateUser({ password });
+        if (error) {
+          showError(
+            error.code === 'weak_password'
+              ? 'Senha fraca. Use mais letras, números ou símbolos.'
+              : 'Não deu para salvar a senha agora. Tente de novo.',
+          );
+          button.disabled = false;
+          return;
+        }
+
+        window.location.replace('/admin/dashboard');
+      });
+    </script>
+  </body>
+</html>

@@ -172,7 +172,7 @@ import { site } from '../../data/site.config';
 
     async function load() {
       const [cfpResult, newsletterResult] = await Promise.all([
-        supabase.from('speaker_submissions').select('id, name, email, status').order('created_at', { ascending: false }),
+        supabase.rpc('mailing_candidates'),
         supabase.from('newsletter_subscribers').select('id, email, created_at').order('created_at', { ascending: false }),
       ]);
 

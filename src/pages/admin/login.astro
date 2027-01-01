@@ -58,7 +58,7 @@ import '../../styles/global.css';
       }
 
       if (new URLSearchParams(window.location.search).has('sem-acesso')) {
-        showError('Sua conta existe, mas ainda não é administradora do painel. Peça a liberação a quem cuida do site.');
+        showError('Sua conta existe, mas não tem acesso ao painel. Peça a liberação a um Administrador do site.');
       }
 
       form.addEventListener('submit', async (event) => {

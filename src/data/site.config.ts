@@ -1,8 +1,10 @@
-// Tudo que muda de uma comunidade para outra mora aqui.
+// Tudo que muda de uma comunidade para outra mora aqui (nome, e-mail e endereço
+// ficam em group.js, porque o servidor também usa).
+import { group } from './group.js';
 
 export const site = {
-  groupName: 'Agile Campinas',
-  shortName: 'Agile Campinas',
+  groupName: group.name,
+  shortName: group.name,
   tagline: 'Comunidade ágil de Campinas e região.',
 
   // Usado em <title>, meta description e compartilhamento em redes sociais.
@@ -25,7 +27,7 @@ export const site = {
     whatsapp: 'https://chat.whatsapp.com/BiMYjg3qLmw5IKfFQGKOEH',
   },
 
-  contactEmail: 'agilecampinaseregiao@gmail.com',
+  contactEmail: group.contactEmail,
 
   sympla: {
     // Página pública do produtor na Sympla, usada como link de "ver todos os

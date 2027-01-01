@@ -4,45 +4,11 @@
 // visitante. Protege o acesso no navegador: se não houver sessão do Supabase
 // Auth, redireciona pro login antes de renderizar qualquer dado.
 import { site } from '../data/site.config';
+import { panelMenus } from '../data/panel-menus';
 import '../styles/global.css';
 
-const { title = 'Painel' } = Astro.props;
-
-const menu = [
-  {
-    href: '/admin/palestrantes',
-    label: 'Palestrantes',
-    enabled: true,
-    icon: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" x2="12" y1="19" y2="22"></line>',
-  },
-  {
-    href: '/admin/eventos',
-    label: 'Eventos',
-    enabled: true,
-    icon: '<rect width="18" height="18" x="3" y="4" rx="2" ry="2"></rect><line x1="16" x2="16" y1="2" y2="6"></line><line x1="8" x2="8" y1="2" y2="6"></line><line x1="3" x2="21" y1="10" y2="10"></line>',
-  },
-  {
-    href: '/admin/mailing',
-    label: 'Mailing',
-    enabled: true,
-    icon: '<rect width="20" height="16" x="2" y="4" rx="2"></rect><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>',
-  },
-  {
-    href: '/admin/campanhas',
-    label: 'Campanhas',
-    // Fora de uso por enquanto (ACS-11). A tela e os dados continuam lá: para
-    // o menu voltar, é só apagar a linha abaixo.
-    hidden: true,
-    enabled: true,
-    icon: '<path d="m3 11 18-5v12L3 14v-3z"></path><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"></path>',
-  },
-  {
-    href: '/admin/dashboard',
-    label: 'Dashboard',
-    enabled: true,
-    icon: '<rect width="7" height="9" x="3" y="3" rx="1"></rect><rect width="7" height="5" x="14" y="3" rx="1"></rect><rect width="7" height="9" x="14" y="12" rx="1"></rect><rect width="7" height="5" x="3" y="16" rx="1"></rect>',
-  },
-].filter((item) => !item.hidden);
+// adminOnly: para tela que não está no menu (o menu já cuida das outras).
+const { title = 'Painel', adminOnly = false } = Astro.props;
 
 // No build a página é /admin/eventos/ (com barra); no dev, sem.
 const currentPath = Astro.url.pathname.replace(/\/$/, '');
@@ -64,49 +30,36 @@ const currentPath = Astro.url.pathname.replace(/\/$/, '');
       })();
     </script>
   </head>
-  <body class="admin-body">
+  <body class="admin-body" data-admin-only={adminOnly || undefined}>
     <div class="admin-shell">
       <aside class="admin-sidebar">
         <div class="admin-brand">{site.shortName}<span>Painel interno</span></div>
+        {/* Os links nascem escondidos: o script do fim mostra só os menus do perfil. */}
         <nav class="admin-nav">
           {
-            menu.map((item) =>
-              item.enabled ? (
-                <a href={item.href} class:list={['admin-nav-link', { active: currentPath === item.href }]}>
-                  <svg
-                    class="admin-nav-icon"
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    set:html={item.icon}
-                  />
-                  {item.label}
-                </a>
-              ) : (
-                <span class="admin-nav-link disabled" title="Em breve">
-                  <svg
-                    class="admin-nav-icon"
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    set:html={item.icon}
-                  />
-                  {item.label}
-                </span>
-              ),
-            )
+            panelMenus.map((item) => (
+              <a
+                href={item.href}
+                data-menu={item.key}
+                hidden
+                class:list={['admin-nav-link', { active: currentPath === item.href }]}
+              >
+                <svg
+                  class="admin-nav-icon"
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  set:html={item.icon}
+                />
+                {item.label}
+              </a>
+            ))
           }
         </nav>
         <div class="admin-sidebar-footer">
@@ -133,6 +86,7 @@ const currentPath = Astro.url.pathname.replace(/\/$/, '');
 
     <script>
       import { supabase } from '../lib/supabase';
+      import { cachedAccess, loadAccess, type PanelAccess } from '../lib/panel-access';
 
       const toggle = document.getElementById('admin-theme-toggle');
       toggle?.addEventListener('click', () => {
@@ -150,6 +104,14 @@ const currentPath = Astro.url.pathname.replace(/\/$/, '');
 
       let loginUrl = '/admin/login';
 
+      const links = [...document.querySelectorAll<HTMLAnchorElement>('[data-menu]')];
+
+      function showMenus(access: PanelAccess | null) {
+        for (const link of links) {
+          link.hidden = access !== null && !access.isAdmin && !access.menus.includes(link.dataset.menu!);
+        }
+      }
+
       (async () => {
         const { data } = await supabase.auth.getSession();
         if (!data.session) {
@@ -159,23 +121,36 @@ const currentPath = Astro.url.pathname.replace(/\/$/, '');
 
         const user = data.session.user;
 
-        const { data: profile, error } = await supabase
-          .from('profiles')
-          .select('display_name, avatar_emoji, is_admin')
-          .eq('id', user.id)
-          .maybeSingle();
+        // O menu da última página, para não piscar a cada clique.
+        const cached = cachedAccess(user.id);
+        if (cached) showMenus(cached);
 
-        // Falha de rede ou de banco não é falta de permissão: não desloga.
-        // Cada tela mostra o próprio erro ao carregar.
-        if (error) return;
+        const access = await loadAccess(user.id);
 
-        // A checagem de verdade é a RLS (profiles.is_admin, via policies no
-        // schema.sql) — isto aqui só evita mostrar a casca do painel pra
-        // quem não é admin antes de qualquer chamada à API falhar sozinha.
-        if (!profile?.is_admin) {
+        // Falha de rede ou de banco não é falta de permissão: não desloga e
+        // deixa navegar. Cada tela mostra o próprio erro ao carregar.
+        if (access === 'error') {
+          if (!cached) showMenus(null);
+          return;
+        }
+
+        // A checagem de verdade é a RLS (can_access, no schema.sql) — isto
+        // aqui só evita mostrar a casca do painel pra quem não tem acesso.
+        if (!access) {
           loginUrl = '/admin/login?sem-acesso';
           await supabase.auth.signOut();
           window.location.href = loginUrl;
+          return;
+        }
+
+        showMenus(access);
+
+        // Tela de um menu que o perfil não tem: vai para a primeira que tem.
+        // "Minha conta" é de todos e não está na lista de menus.
+        const here = links.find((link) => link.classList.contains('active'));
+        const adminOnlyPage = document.body.hasAttribute('data-admin-only') && !access.isAdmin;
+        if (here?.hidden || adminOnlyPage) {
+          window.location.replace(links.find((link) => !link.hidden)?.href ?? '/admin/perfil');
           return;
         }
 
@@ -184,8 +159,8 @@ const currentPath = Astro.url.pathname.replace(/\/$/, '');
 
         const nameEl = document.getElementById('admin-user-name');
         const avatarEl = document.getElementById('admin-user-avatar');
-        if (nameEl) nameEl.textContent = profile?.display_name || user.email || 'Minha conta';
-        if (avatarEl && profile?.avatar_emoji) avatarEl.textContent = profile.avatar_emoji;
+        if (nameEl) nameEl.textContent = access.displayName || user.email || 'Minha conta';
+        if (avatarEl && access.avatar) avatarEl.textContent = access.avatar;
       })();
 
       supabase.auth.onAuthStateChange((event) => {

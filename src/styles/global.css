@@ -1196,6 +1196,21 @@ body.translated-rtl {
   font-size: 0.85rem;
 }
 
+.menu-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.25rem;
+  margin-top: 0.9rem;
+}
+
+.menu-option {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+
 .admin-login-body {
   display: flex;
   align-items: center;

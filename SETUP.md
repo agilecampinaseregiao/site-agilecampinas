@@ -4,7 +4,8 @@ Site estático (Astro) do Agile Campinas: história, eventos da Sympla, Call
 for Papers contínuo, redes sociais e contato.
 
 Builda para HTML/CSS/JS puro e sobe em qualquer hospedagem: Vercel, Netlify,
-Cloudflare Pages, GitHub Pages, FTP tradicional. Tudo que tem custo
+Cloudflare Pages, GitHub Pages, FTP tradicional. Só o que precisa de servidor
+(pasta `api/`, passo 9) depende da Vercel. Tudo que tem custo
 (Supabase, GitHub Actions, Vercel) roda no free tier.
 
 O que já vem pronto, sem nenhuma configuração:
@@ -29,8 +30,9 @@ Abre em `http://localhost:4321`.
 
 ## 2. 👤 Dados do grupo
 
-Em `src/data/site.config.ts` já estão preenchidos o nome, tagline e e-mail de
-contato (`agilecampinaseregiao@gmail.com`). O que falta confirmar:
+O nome, o e-mail de contato (`agilecampinaseregiao@gmail.com`) e o endereço do
+site ficam em `src/data/group.js`. O resto (tagline, textos, redes) fica em
+`src/data/site.config.ts`. O que falta confirmar:
 
 - `history` — os dois parágrafos de "Quem somos" estão com um texto genérico
   sobre a comunidade; revise com a liderança do grupo.
@@ -139,11 +141,9 @@ tela de `src/pages/admin/`. Para habilitar:
    precisar — usa `create table if not exists`).
 2. 👤 No Supabase, em **Authentication**, confirme que o provedor **Email**
    está ativado.
-3. 👤 Em **Authentication → Users → Add user**, crie uma conta para cada
-   pessoa da organização que vai usar o painel.
-4. 👤 Torne essa conta administradora. Só dá para fazer pelo **SQL Editor** do
-   Supabase, de propósito: assim ninguém se promove pelo site. Troque o
-   e-mail e rode:
+3. 👤 Só para o **primeiro Administrador**: em **Authentication → Users → Add
+   user**, crie a sua conta, com **Auto Confirm User** marcado. Depois, no
+   **SQL Editor**, troque o e-mail e rode:
    ```sql
    insert into public.profiles (id, is_admin)
    select id, true from auth.users where email = 'email-da-conta@exemplo.com'
@@ -151,11 +151,46 @@ tela de `src/pages/admin/`. Para habilitar:
    returning id, is_admin;
    ```
    Tem que voltar uma linha com `is_admin = true`. Se não voltar nenhuma, o
-   e-mail não bate com o do passo 3.
-5. Acesse `/admin` e entre com esse e-mail e senha. Se aparecer que a conta
-   "ainda não é administradora", falta o passo 4.
+   e-mail não bate com o da conta criada.
+4. Acesse `/admin` e entre com esse e-mail e senha. Se aparecer que a conta
+   "não tem acesso ao painel", falta o passo 3.
+5. As outras pessoas você cadastra no próprio painel, em **Usuários** (precisa
+   do passo 9). Lá também se troca o perfil, se retira o acesso e se gera um
+   link novo para quem esqueceu a senha.
 
-## 9. Checklist antes de divulgar o site
+Perfis:
+
+- **Administrador** vê todos os menus e cuida dos usuários. O banco não deixa
+  o painel ficar sem nenhum: para trocar o único, promova o novo antes.
+- **Operador** vê só os menus marcados em **Usuários → Menus de cada perfil**.
+  Começa com Palestrantes, Eventos e Dashboard.
+
+A regra vale no banco (`can_access()` em `supabase/schema.sql`), não só na
+tela. Para criar outro perfil, inclua uma linha em `public.panel_roles`; ele
+aparece sozinho em **Usuários**.
+
+## 9. 👤 Chave do servidor
+
+Cadastrar usuário exige a chave de serviço do Supabase, que dá acesso total ao
+banco. Ela fica só no servidor da Vercel, usada pelas funções da pasta `api/`.
+Sem ela, o site e o resto do painel funcionam; só o cadastro de usuário avisa
+que falta configurar.
+
+1. No Supabase, em **Project Settings → API Keys**, copie a **secret key**
+   (`sb_secret_...`) ou, na notação antiga, a **service_role**.
+2. Na Vercel, no projeto do site, em **Settings → Environment Variables**, crie
+   `SUPABASE_SERVICE_ROLE_KEY` com esse valor, marcada como **Sensitive** e só
+   para **Production**. Nunca use o prefixo `PUBLIC_`: ele manda a variável
+   para o navegador.
+3. Faça um **Redeploy**: variável nova só vale a partir do próximo deploy.
+
+O link de criar senha vence no prazo de **Authentication → Sign In / Providers
+→ Email → Email OTP Expiration** do Supabase (1 hora, se ninguém mudou).
+
+As funções de `api/` rodam na Vercel. Em hospedagem só de arquivos, o site
+funciona, mas o cadastro de usuário não.
+
+## 10. Checklist antes de divulgar o site
 
 - [ ] Logo e favicon reais (hoje `public/logo.png` e `public/favicon.png`
       não existem — substitua os placeholders assim que tiver a arte).
@@ -178,3 +213,12 @@ tela de `src/pages/admin/`. Para habilitar:
 - A métrica do Dashboard (antes "total de membros no Meetup") virou "total
   de eventos publicados na Sympla" — a Sympla não expõe contagem de membros
   de uma comunidade, só eventos do produtor.
+
+## Testes
+
+O `supabase/schema.sql` tem testes de acesso (quem lê, quem grava, quem é
+recusado), que rodam num PostgreSQL local descartável, nunca no Supabase:
+
+```bash
+tests/db/run.sh
+```

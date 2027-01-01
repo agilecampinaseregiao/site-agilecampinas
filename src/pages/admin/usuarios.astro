@@ -1,0 +1,368 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { grantableMenus } from '../../data/panel-menus';
+---
+
+<AdminLayout title="Usuários">
+  <div class="admin-header">
+    <div>
+      <p class="kicker">USUÁRIOS</p>
+      <h1>Quem usa o painel</h1>
+    </div>
+    <button class="button primary" id="new-user-button" type="button">+ Novo usuário</button>
+  </div>
+
+  <p class="admin-subtitle">
+    <strong>Administrador</strong> vê tudo e cuida dos acessos. Os outros perfis
+    veem só os menus marcados no fim desta página.
+  </p>
+
+  <form id="user-form" class="admin-form" hidden>
+    <div class="form-grid">
+      <div class="field">
+        <label for="name">Nome <span>*</span></label>
+        <input id="name" name="name" required maxlength="80" autocomplete="off" />
+      </div>
+      <div class="field">
+        <label for="email">E-mail <span>*</span></label>
+        <input id="email" name="email" type="email" required maxlength="254" autocomplete="off" />
+      </div>
+      <div class="field full">
+        <label for="access">Perfil <span>*</span></label>
+        <select id="access" name="access" required></select>
+      </div>
+    </div>
+    <div class="submission-actions">
+      <button class="button primary" type="submit">Cadastrar e liberar</button>
+      <button class="button secondary" id="cancel-user-button" type="button">Cancelar</button>
+    </div>
+    <p class="form-status" id="user-form-status" role="status"></p>
+  </form>
+
+  <div id="link-box" class="admin-form" role="status" hidden>
+    <h2 class="mailing-section-title" style="margin-top: 0;">Link para criar a senha</h2>
+    <p class="admin-note" style="margin-top: 0;">
+      Mande só para <strong id="link-owner"></strong>. Ele abre o painel com a
+      conta dessa pessoa, vale uma vez e vence em pouco tempo (1 hora, no padrão
+      do Supabase). Se vencer, gere outro na lista.
+    </p>
+    <div class="field full" style="margin-top: 1rem;">
+      <label for="link-value">Link</label>
+      <input id="link-value" readonly />
+    </div>
+    <div class="submission-actions">
+      <button class="button primary" id="copy-link-button" type="button">Copiar link</button>
+      <button class="button secondary" id="close-link-button" type="button">Fechar</button>
+    </div>
+  </div>
+
+  <p class="form-status" id="users-status" role="status"></p>
+  <div id="users-list" class="submissions-list">
+    <p class="admin-loading">Carregando usuários…</p>
+  </div>
+
+  <h2 class="mailing-section-title" style="margin-top: 2.5rem;">Menus de cada perfil</h2>
+  <p class="admin-note" style="margin: 0 0 1rem;">
+    A mudança vale na hora. Usuários é sempre exclusivo de Administrador.
+  </p>
+  <div id="roles-list" class="submissions-list">
+    <p class="admin-loading">Carregando perfis…</p>
+  </div>
+
+  <template id="menu-options-template">
+    {
+      grantableMenus.map((menu) => (
+        <label class="menu-option">
+          <input type="checkbox" value={menu.key} />
+          {menu.label}
+        </label>
+      ))
+    }
+  </template>
+
+  <script>
+    import { callApi } from '../../lib/api';
+    import { escapeHtml } from '../../lib/escape-html';
+    import { supabase } from '../../lib/supabase';
+
+    type User = {
+      id: string;
+      email: string;
+      display_name: string | null;
+      is_admin: boolean;
+      role_id: string | null;
+      last_sign_in_at: string | null;
+    };
+    type Role = { id: string; name: string; menus: string[] };
+
+    // No <select>, "admin" e "none" não são perfis do banco: viram is_admin e
+    // "sem perfil". Os demais valores são "role:<id>".
+    const ADMIN = 'admin';
+    const NONE = 'none';
+
+    const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+    const list = byId('users-list');
+    const listStatus = byId('users-status');
+    const rolesList = byId('roles-list');
+    const form = byId<HTMLFormElement>('user-form');
+    const formStatus = byId('user-form-status');
+    const newButton = byId<HTMLButtonElement>('new-user-button');
+    const linkBox = byId('link-box');
+    const linkValue = byId<HTMLInputElement>('link-value');
+    const copyButton = byId<HTMLButtonElement>('copy-link-button');
+    const menuTemplate = byId<HTMLTemplateElement>('menu-options-template');
+
+    let users: User[] = [];
+    let roles: Role[] = [];
+
+    function setStatus(el: HTMLElement, message: string, kind: 'success' | 'error' | '' = '') {
+      el.textContent = message;
+      el.className = `form-status ${kind}`;
+    }
+
+    const accessOf = (user: User) => (user.is_admin ? ADMIN : user.role_id ? `role:${user.role_id}` : NONE);
+
+    function accessOptions(selected: string) {
+      return [...roles.map((role) => [`role:${role.id}`, role.name]), [ADMIN, 'Administrador']]
+        .map(
+          ([value, label]) =>
+            `<option value="${escapeHtml(value)}" ${value === selected ? 'selected' : ''}>${escapeHtml(label)}</option>`,
+        )
+        .join('');
+    }
+
+    function accessLabel(user: User) {
+      if (user.is_admin) return 'Administrador';
+      return roles.find((role) => role.id === user.role_id)?.name ?? 'Sem acesso';
+    }
+
+    function renderUsers() {
+      const onlyAdmin = users.filter((user) => user.is_admin).length === 1;
+
+      list.innerHTML = users
+        .map((user) => {
+          const access = accessOf(user);
+          const locked = user.is_admin && onlyAdmin;
+          const badge = access === ADMIN ? 'status-approved' : access === NONE ? 'status-rejected' : 'level';
+          const lastSeen = user.last_sign_in_at
+            ? `Último acesso em ${new Date(user.last_sign_in_at).toLocaleDateString('pt-BR')}`
+            : 'Ainda não entrou';
+          return `
+        <article class="submission-card" data-user="${user.id}">
+          <div class="submission-summary" style="cursor: default;">
+            <div class="submission-summary-main">
+              <strong>${escapeHtml(user.display_name || user.email)}</strong>
+              <span class="submission-talk-title">${escapeHtml(user.email)}</span>
+            </div>
+            <div class="submission-summary-meta">
+              <span class="submission-badge ${badge}">${escapeHtml(accessLabel(user))}</span>
+              <span class="submission-date">${lastSeen}</span>
+            </div>
+          </div>
+          <div class="submission-detail" style="padding-top: 1rem;">
+            ${
+              locked
+                ? '<p class="admin-note" style="margin-top: 0;">Único Administrador. Para mudar o perfil dele, promova outra pessoa antes.</p>'
+                : `
+            <div class="field">
+              <label for="access-${user.id}">Perfil</label>
+              <select id="access-${user.id}">
+                ${access === NONE ? '<option value="none" selected disabled>Escolha para liberar</option>' : ''}
+                ${accessOptions(access)}
+              </select>
+            </div>`
+            }
+            <div class="submission-actions">
+              ${locked ? '' : `<button class="button primary" data-save type="button">${access === NONE ? 'Liberar acesso' : 'Salvar perfil'}</button>`}
+              <button class="button secondary" data-link type="button">Gerar link de senha</button>
+              ${locked || access === NONE ? '' : '<button class="button secondary" data-revoke type="button">Retirar acesso</button>'}
+            </div>
+          </div>
+        </article>`;
+        })
+        .join('');
+    }
+
+    async function changeAccess(user: User, access: string, button: HTMLButtonElement, done: string) {
+      button.disabled = true;
+      setStatus(listStatus, '');
+      const { error } = await supabase.rpc('set_panel_access', {
+        target: user.id,
+        make_admin: access === ADMIN,
+        new_role: access.startsWith('role:') ? access.slice('role:'.length) : null,
+      });
+
+      if (error) {
+        button.disabled = false;
+        setStatus(
+          listStatus,
+          error.message === 'last_admin'
+            ? 'O painel precisa de pelo menos um Administrador. Promova outra pessoa antes.'
+            : 'Não deu para mudar o acesso agora. Tente de novo.',
+          'error',
+        );
+        return;
+      }
+      setStatus(listStatus, done, 'success');
+      await loadUsers();
+    }
+
+    function showLink(owner: string, link: string) {
+      byId('link-owner').textContent = owner;
+      linkValue.value = link;
+      copyButton.textContent = 'Copiar link';
+      linkBox.hidden = false;
+      linkBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    list.addEventListener('click', async (event) => {
+      const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
+      const card = button?.closest<HTMLElement>('[data-user]');
+      const user = users.find((u) => u.id === card?.dataset.user);
+      if (!button || !card || !user) return;
+      const who = user.display_name || user.email;
+
+      if (button.hasAttribute('data-save')) {
+        const access = card.querySelector('select')!.value;
+        if (access === NONE) {
+          setStatus(listStatus, 'Escolha o perfil antes de liberar.', 'error');
+          return;
+        }
+        if (access === accessOf(user)) return;
+        if (access === ADMIN && !confirm(`Tornar ${who} Administrador? Essa pessoa vai ver tudo e cuidar dos acessos.`)) return;
+        await changeAccess(user, access, button, `Perfil de ${who} atualizado.`);
+      } else if (button.hasAttribute('data-revoke')) {
+        if (!confirm(`Retirar o acesso de ${who}? A conta continua na lista e pode ser liberada de novo.`)) return;
+        await changeAccess(user, NONE, button, `${who} não tem mais acesso ao painel.`);
+      } else if (button.hasAttribute('data-link')) {
+        button.disabled = true;
+        setStatus(listStatus, '');
+        const { data, error } = await callApi<{ link: string }>('/api/usuarios', { action: 'link', userId: user.id });
+        button.disabled = false;
+        if (error !== null) setStatus(listStatus, error, 'error');
+        else showLink(who, data.link);
+      }
+    });
+
+    copyButton.addEventListener('click', async () => {
+      linkValue.select();
+      try {
+        await navigator.clipboard.writeText(linkValue.value);
+        copyButton.textContent = 'Copiado ✓';
+      } catch {
+        copyButton.textContent = 'Copie com Ctrl+C';
+      }
+    });
+
+    byId('close-link-button').addEventListener('click', () => {
+      linkBox.hidden = true;
+      linkValue.value = '';
+    });
+
+    function hideForm() {
+      form.reset();
+      form.hidden = true;
+      newButton.hidden = false;
+      setStatus(formStatus, '');
+    }
+
+    newButton.addEventListener('click', () => {
+      form.hidden = false;
+      newButton.hidden = true;
+      byId('name').focus();
+    });
+
+    byId('cancel-user-button').addEventListener('click', hideForm);
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const fields = new FormData(form);
+      const access = String(fields.get('access'));
+      const name = String(fields.get('name')).trim();
+      const submitButton = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      submitButton.disabled = true;
+      setStatus(formStatus, 'Cadastrando…');
+
+      const { data, error } = await callApi<{ link: string }>('/api/usuarios', {
+        action: 'create',
+        name,
+        email: fields.get('email'),
+        isAdmin: access === ADMIN,
+        roleId: access.startsWith('role:') ? access.slice('role:'.length) : null,
+      });
+      submitButton.disabled = false;
+
+      // Mesmo com erro a conta pode ter sido criada: a lista mostra a verdade.
+      await loadUsers();
+      if (error !== null) {
+        setStatus(formStatus, error, 'error');
+        return;
+      }
+      hideForm();
+      setStatus(listStatus, `${name} já pode criar a senha e entrar.`, 'success');
+      showLink(name, data.link);
+    });
+
+    function renderRoles() {
+      rolesList.innerHTML = roles
+        .map(
+          (role) => `
+        <article class="submission-card" data-role="${escapeHtml(role.id)}">
+          <div class="submission-detail" style="border-top: none; padding-top: 1.25rem;">
+            <strong>${escapeHtml(role.name)}</strong>
+            <div class="menu-options"></div>
+            <div class="submission-actions">
+              <button class="button primary" type="button">Salvar menus</button>
+            </div>
+            <p class="form-status" role="status"></p>
+          </div>
+        </article>`,
+        )
+        .join('');
+
+      rolesList.querySelectorAll<HTMLElement>('[data-role]').forEach((card) => {
+        const role = roles.find((r) => r.id === card.dataset.role)!;
+        card.querySelector('.menu-options')!.appendChild(menuTemplate.content.cloneNode(true));
+        const boxes = [...card.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+        boxes.forEach((box) => (box.checked = role.menus.includes(box.value)));
+
+        const button = card.querySelector('button')!;
+        button.addEventListener('click', async () => {
+          button.disabled = true;
+          const status = card.querySelector<HTMLElement>('.form-status')!;
+          const menus = boxes.filter((box) => box.checked).map((box) => box.value);
+          const { data, error } = await supabase.from('panel_roles').update({ menus }).eq('id', role.id).select('id');
+          button.disabled = false;
+          if (error || data.length === 0) {
+            setStatus(status, 'Não deu para salvar os menus agora. Tente de novo.', 'error');
+            return;
+          }
+          role.menus = menus;
+          setStatus(status, 'Menus salvos.', 'success');
+        });
+      });
+    }
+
+    async function loadUsers() {
+      const { data, error } = await supabase.rpc('panel_users');
+      if (error || !data) {
+        list.innerHTML = '<p class="admin-empty-state">Não foi possível carregar os usuários agora.</p>';
+        return;
+      }
+      users = data as User[];
+      renderUsers();
+    }
+
+    (async () => {
+      const { data, error } = await supabase.from('panel_roles').select('id, name, menus').order('name');
+      if (error || !data) {
+        rolesList.innerHTML = '<p class="admin-empty-state">Não foi possível carregar os perfis agora.</p>';
+      } else {
+        roles = data as Role[];
+        renderRoles();
+      }
+      byId('access').innerHTML = accessOptions(roles[0] ? `role:${roles[0].id}` : ADMIN);
+      await loadUsers();
+    })();
+  </script>
+</AdminLayout>
