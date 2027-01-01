@@ -271,7 +271,68 @@ create table if not exists public.speaker_submissions (
 alter table public.speaker_submissions
   add column if not exists status text not null default 'pending',
   add column if not exists review_notes text,
-  add column if not exists reviewed_at timestamptz;
+  add column if not exists reviewed_at timestamptz,
+  -- Exclusão lógica (ACS-10): com deleted_at, some das listas e do Mailing, mas
+  -- continua no banco e pode ser restaurada. deleted_by não é chave
+  -- estrangeira de propósito: o registro sobrevive à conta de quem excluiu.
+  add column if not exists deleted_at timestamptz,
+  add column if not exists deleted_by uuid,
+  add column if not exists deleted_by_name text,
+  -- Vai no link de descadastro dos e-mails do Mailing (ACS-4).
+  add column if not exists unsubscribe_token uuid not null default gen_random_uuid();
+
+-- Um endereço só, e com cara de e-mail. O formulário do site já confere, mas
+-- quem chama a API por fora poderia gravar "a@x.com, b@y.com" e fazer o Mailing
+-- escrever para gente que nunca passou por aqui. "not valid": vale para o que
+-- entrar ou mudar daqui em diante, sem travar o script por causa de linha antiga.
+create or replace function public.is_email(value text)
+returns boolean
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select length(value) <= 254 and value ~ '^[^[:space:]@,;:<>()"]+@[^[:space:]@,;:<>()"]+[.][^[:space:]@,;:<>()"]+$';
+$$;
+
+alter table public.speaker_submissions
+  drop constraint if exists speaker_submissions_email_check;
+alter table public.speaker_submissions
+  add constraint speaker_submissions_email_check check (public.is_email(email)) not valid;
+
+-- Quem excluiu e quando saem daqui, não do que a tela mandar. Restaurar
+-- (deleted_at = null) limpa os três.
+create or replace function public.stamp_deletion()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if new.deleted_at is null then
+    new.deleted_by := null;
+    new.deleted_by_name := null;
+  elsif old.deleted_at is null then
+    new.deleted_at := now();
+    new.deleted_by := auth.uid();
+    new.deleted_by_name := (
+      select coalesce(nullif(p.display_name, ''), u.email::text)
+      from auth.users u
+      left join public.profiles p on p.id = u.id
+      where u.id = auth.uid()
+    );
+  else
+    new.deleted_at := old.deleted_at;
+    new.deleted_by := old.deleted_by;
+    new.deleted_by_name := old.deleted_by_name;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists speaker_submissions_stamp_deletion on public.speaker_submissions;
+create trigger speaker_submissions_stamp_deletion
+  before update on public.speaker_submissions
+  for each row execute function public.stamp_deletion();
 
 alter table public.speaker_submissions
   drop constraint if exists speaker_submissions_status_check;
@@ -302,6 +363,9 @@ create policy "public can insert with consent"
     and status = 'pending'
     and review_notes is null
     and reviewed_at is null
+    and deleted_at is null
+    and deleted_by is null
+    and deleted_by_name is null
   );
 
 -- Painel administrativo (/admin): só quem tem o menu Palestrantes no perfil
@@ -419,6 +483,70 @@ create table if not exists public.newsletter_subscribers (
   consent boolean not null default false
 );
 
+alter table public.newsletter_subscribers
+  add column if not exists deleted_at timestamptz,
+  add column if not exists deleted_by uuid,
+  add column if not exists deleted_by_name text,
+  -- Saiu sozinho, pelo link do e-mail. Diferente de excluído: o painel não
+  -- consegue desfazer, só a própria pessoa, inscrevendo-se de novo.
+  add column if not exists unsubscribed_at timestamptz,
+  add column if not exists unsubscribe_token uuid not null default gen_random_uuid();
+
+-- Uma linha por pessoa, sem diferenciar maiúsculas. Esta tabela também guarda
+-- quem NÃO quer receber: um candidato do Call for Papers que se descadastra
+-- ganha uma linha aqui, só com unsubscribed_at.
+do $$
+declare
+  repeated text;
+begin
+  select string_agg(distinct lower(email), ', ') into repeated
+  from public.newsletter_subscribers a
+  where exists (
+    select 1 from public.newsletter_subscribers b where lower(b.email) = lower(a.email) and b.id <> a.id
+  );
+  if repeated is not null then
+    raise exception 'Antes de continuar, deixe uma linha só em newsletter_subscribers para: %', repeated;
+  end if;
+end;
+$$;
+
+create unique index if not exists newsletter_subscribers_email_lower
+  on public.newsletter_subscribers (lower(email));
+
+alter table public.newsletter_subscribers
+  drop constraint if exists newsletter_subscribers_email_check;
+alter table public.newsletter_subscribers
+  add constraint newsletter_subscribers_email_check check (public.is_email(email)) not valid;
+
+drop trigger if exists newsletter_subscribers_stamp_deletion on public.newsletter_subscribers;
+create trigger newsletter_subscribers_stamp_deletion
+  before update on public.newsletter_subscribers
+  for each row execute function public.stamp_deletion();
+
+-- Trocar o e-mail de quem saiu ou foi excluído liberaria o endereço antigo para
+-- voltar a receber. Primeiro restaura (se der), depois edita.
+create or replace function public.guard_subscriber_email()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  new.email := lower(btrim(new.email));
+  if tg_op = 'UPDATE'
+    and new.email is distinct from lower(old.email)
+    and (old.deleted_at is not null or old.unsubscribed_at is not null)
+  then
+    raise exception 'inactive_subscriber';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists newsletter_subscribers_guard_email on public.newsletter_subscribers;
+create trigger newsletter_subscribers_guard_email
+  before insert or update on public.newsletter_subscribers
+  for each row execute function public.guard_subscriber_email();
+
 alter table public.newsletter_subscribers enable row level security;
 
 drop policy if exists "public can insert with consent" on public.newsletter_subscribers;
@@ -426,7 +554,86 @@ create policy "public can insert with consent"
   on public.newsletter_subscribers
   for insert
   to anon
-  with check (consent = true);
+  with check (
+    consent = true
+    and deleted_at is null
+    and deleted_by is null
+    and deleted_by_name is null
+    and unsubscribed_at is null
+  );
+
+-- Inscrição pelo site. É uma função, e não um insert, para a pessoa que saiu
+-- ou foi excluída poder voltar por vontade própria. Não conta se o e-mail já
+-- estava na lista.
+create or replace function public.subscribe_newsletter(new_email text, consent boolean)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+#variable_conflict use_column
+declare
+  clean text := lower(btrim(new_email));
+begin
+  if subscribe_newsletter.consent is not true then
+    raise exception 'consent_required';
+  end if;
+  if public.is_email(clean) is not true then
+    raise exception 'invalid_email';
+  end if;
+  insert into public.newsletter_subscribers as n (email, consent)
+  values (clean, true)
+  on conflict (lower(email)) do update
+    set consent = true, unsubscribed_at = null, deleted_at = null;
+end;
+$$;
+
+-- Descadastro pelo link do e-mail, sem login (ACS-4). O token é aleatório e só
+-- vai no e-mail da própria pessoa. false: token que não existe.
+create or replace function public.unsubscribe_mailing(token uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  target text;
+begin
+  select n.email into target from public.newsletter_subscribers n where n.unsubscribe_token = token;
+  if target is null then
+    select s.email into target from public.speaker_submissions s where s.unsubscribe_token = token;
+  end if;
+  if target is null then
+    return false;
+  end if;
+  insert into public.newsletter_subscribers as n (email, consent, unsubscribed_at)
+  values (target, false, now())
+  on conflict (lower(email)) do update
+    set consent = false, unsubscribed_at = coalesce(n.unsubscribed_at, now());
+  return true;
+end;
+$$;
+
+-- Uso interno das funções do Mailing: esta pessoa saiu ou foi excluída?
+create or replace function public.mailing_blocked(address text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select exists (
+    select 1 from public.newsletter_subscribers n
+    where lower(n.email) = lower(btrim(address))
+      and (n.deleted_at is not null or n.unsubscribed_at is not null)
+  );
+$$;
+
+revoke execute on function public.subscribe_newsletter(text, boolean) from public;
+revoke execute on function public.unsubscribe_mailing(uuid) from public;
+revoke execute on function public.mailing_blocked(text) from public, anon, authenticated;
+grant execute on function public.subscribe_newsletter(text, boolean) to anon, authenticated;
+grant execute on function public.unsubscribe_mailing(uuid) to anon, authenticated;
 
 drop policy if exists "authenticated can read newsletter subscribers" on public.newsletter_subscribers;
 drop policy if exists "admins can read newsletter subscribers" on public.newsletter_subscribers;
@@ -436,6 +643,14 @@ create policy "menu can read newsletter subscribers"
   for select
   to authenticated
   using (public.can_access('mailing'));
+
+drop policy if exists "menu can edit newsletter subscribers" on public.newsletter_subscribers;
+create policy "menu can edit newsletter subscribers"
+  on public.newsletter_subscribers
+  for update
+  to authenticated
+  using (public.can_access('mailing'))
+  with check (public.can_access('mailing'));
 
 -- Candidatos do Call for Papers como destinatários do Mailing: só nome, e-mail
 -- e status. Quem tem Mailing mas não tem Palestrantes não vê a proposta, o
@@ -450,6 +665,8 @@ as $$
   select s.id, s.name, s.email, s.status
   from public.speaker_submissions s
   where public.can_access('mailing')
+    and s.deleted_at is null
+    and not public.mailing_blocked(s.email)
   order by s.created_at desc;
 $$;
 
@@ -495,8 +712,16 @@ grant insert on public.speaker_submissions, public.newsletter_subscribers to ano
 grant select, insert, update on public.profiles to authenticated;
 grant select on public.panel_roles to authenticated;
 grant update (menus) on public.panel_roles to authenticated;
-grant select, update on public.speaker_submissions to authenticated;
-grant select on public.newsletter_subscribers, public.events_count_history to authenticated;
+-- Nessas duas o painel só altera as colunas abaixo, e não apaga linha nenhuma
+-- em definitivo. O revoke cobre banco antigo, em que o Supabase dava tudo.
+revoke insert, update, delete on public.speaker_submissions, public.newsletter_subscribers from authenticated;
+grant select on public.speaker_submissions, public.newsletter_subscribers to authenticated;
+grant update (
+  name, email, city, whatsapp, bio, talk_title, abstract, level, format, already_presented,
+  status, review_notes, reviewed_at, deleted_at
+) on public.speaker_submissions to authenticated;
+grant update (email, deleted_at) on public.newsletter_subscribers to authenticated;
+grant select on public.events_count_history to authenticated;
 grant select, insert, update, delete on public.manual_events, public.campaigns to authenticated;
 
 grant select, insert, update on public.group_content, public.events_count_history to service_role;

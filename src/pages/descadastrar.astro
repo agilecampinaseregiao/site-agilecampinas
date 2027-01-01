@@ -1,0 +1,71 @@
+---
+// Destino do link "parar de receber" dos e-mails do Mailing (ACS-4). Sair exige
+// um clique aqui: alguns programas de e-mail abrem os links sozinhos.
+import { site } from '../data/site.config';
+import '../styles/global.css';
+---
+
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="icon" href="/favicon.png" type="image/png" />
+    <title>Parar de receber e-mails · {site.shortName}</title>
+    <script is:inline>
+      (function () {
+        document.documentElement.dataset.theme = localStorage.getItem('theme') === 'dark' ? 'dark' : 'light';
+      })();
+    </script>
+  </head>
+  <body class="admin-login-body">
+    <main class="admin-login-card">
+      <p class="kicker">{site.shortName.toUpperCase()}</p>
+      <h1>Parar de receber</h1>
+      <p>
+        Confirme e a gente não manda mais e-mails de divulgação para você. Se mudar de ideia, é só se
+        inscrever de novo no site.
+      </p>
+      <button class="button primary" id="unsubscribe-button" type="button">Não quero mais receber</button>
+      <p class="form-status" id="unsubscribe-status" role="status"></p>
+      <p><a href="/">Ir para o site</a></p>
+    </main>
+
+    <script>
+      import { supabase } from '../lib/supabase';
+
+      const button = document.getElementById('unsubscribe-button') as HTMLButtonElement;
+      const status = document.getElementById('unsubscribe-status') as HTMLParagraphElement;
+      const token = window.location.hash.slice(1);
+
+      function show(message: string, kind: 'success' | 'error') {
+        status.textContent = message;
+        status.className = `form-status ${kind}`;
+      }
+
+      const BAD_LINK = 'Este link não está completo. Abra de novo pelo e-mail que você recebeu.';
+      const isToken = /^[0-9a-f-]{36}$/i.test(token);
+      if (!isToken) {
+        button.hidden = true;
+        show(BAD_LINK, 'error');
+      }
+
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        const { data, error } = await supabase.rpc('unsubscribe_mailing', { token });
+        if (error) {
+          button.disabled = false;
+          show('Não deu certo agora. Tente de novo em instantes.', 'error');
+          return;
+        }
+        if (!data) {
+          show(BAD_LINK, 'error');
+          return;
+        }
+        button.hidden = true;
+        show('Pronto, você não vai mais receber nossos e-mails de divulgação.', 'success');
+      });
+    </script>
+  </body>
+</html>

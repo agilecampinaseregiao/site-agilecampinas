@@ -169,6 +169,12 @@ A regra vale no banco (`can_access()` em `supabase/schema.sql`), não só na
 tela. Para criar outro perfil, inclua uma linha em `public.panel_roles`; ele
 aparece sozinho em **Usuários**.
 
+Excluir em Palestrantes ou no Mailing não apaga: o cadastro sai das listas e
+dos envios, fica guardado com quem excluiu e quando, e pode ser restaurado. Quem
+se descadastra pelo link do e-mail só volta se se inscrever de novo no site. Se
+alguém pedir a remoção definitiva dos dados (LGPD), apague a linha em **Table
+Editor**, no Supabase.
+
 ## 9. 👤 Chave do servidor
 
 Cadastrar usuário exige a chave de serviço do Supabase, que dá acesso total ao

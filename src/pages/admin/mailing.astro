@@ -19,7 +19,7 @@ import { site } from '../../data/site.config';
   </p>
 
   <h2 class="mailing-section-title">Candidatos do Call for Papers</h2>
-  <div class="admin-filter-tabs" role="tablist">
+  <div class="admin-filter-tabs" id="cfp-tabs">
     <button class="admin-filter-tab" data-status="pending" type="button">Pendentes</button>
     <button class="admin-filter-tab active" data-status="approved" type="button">Aprovados</button>
     <button class="admin-filter-tab" data-status="rejected" type="button">Rejeitados</button>
@@ -30,6 +30,11 @@ import { site } from '../../data/site.config';
   </div>
 
   <h2 class="mailing-section-title">Inscritos na newsletter</h2>
+  <div class="admin-filter-tabs" id="newsletter-tabs">
+    <button class="admin-filter-tab active" data-list="active" type="button">Inscritos</button>
+    <button class="admin-filter-tab" data-list="inactive" type="button">Excluídos e descadastrados</button>
+  </div>
+  <p class="form-status" id="newsletter-status" role="status"></p>
   <div id="newsletter-list" class="submissions-list">
     <p class="admin-loading">Carregando inscritos…</p>
   </div>
@@ -70,7 +75,16 @@ import { site } from '../../data/site.config';
       status: 'pending' | 'approved' | 'rejected';
     };
 
-    type Subscriber = { id: string; email: string; created_at: string };
+    type Subscriber = {
+      id: string;
+      email: string;
+      created_at: string;
+      deleted_at: string | null;
+      deleted_by_name: string | null;
+      unsubscribed_at: string | null;
+    };
+
+    const SUBSCRIBER_COLUMNS = 'id, email, created_at, deleted_at, deleted_by_name, unsubscribed_at';
 
     const STATUS_LABEL: Record<Submission['status'], string> = {
       pending: 'Pendente',
@@ -80,12 +94,16 @@ import { site } from '../../data/site.config';
 
     const cfpList = document.getElementById('cfp-list')!;
     const newsletterList = document.getElementById('newsletter-list')!;
-    const tabs = document.querySelectorAll<HTMLButtonElement>('.admin-filter-tab');
+    const tabs = document.querySelectorAll<HTMLButtonElement>('#cfp-tabs .admin-filter-tab');
+    const newsletterTabs = document.querySelectorAll<HTMLButtonElement>('#newsletter-tabs .admin-filter-tab');
+    const newsletterStatus = document.getElementById('newsletter-status')!;
     const form = document.getElementById('mailing-form') as HTMLFormElement;
     const selectionSummary = document.getElementById('selection-summary')!;
 
     let submissions: Submission[] = [];
     let subscribers: Subscriber[] = [];
+    let showInactive = false;
+    let editingId: string | null = null;
     let currentFilter: 'pending' | 'approved' | 'rejected' | 'all' = 'approved';
     const selected = new Map<string, string>(); // id -> email
 
@@ -147,10 +165,50 @@ import { site } from '../../data/site.config';
       );
     }
 
+    const isActive = (s: Subscriber) => !s.deleted_at && !s.unsubscribed_at;
+
+    function formatDate(iso: string) {
+      return new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+    }
+
+    function setNewsletterStatus(message: string, kind: 'success' | 'error' | '' = '') {
+      newsletterStatus.textContent = message;
+      newsletterStatus.className = `form-status ${kind}`;
+    }
+
+    function renderInactive() {
+      const inactive = subscribers.filter((s) => !isActive(s));
+      if (inactive.length === 0) {
+        newsletterList.innerHTML = '<p class="admin-empty-state">Ninguém excluído nem descadastrado.</p>';
+        return;
+      }
+      newsletterList.innerHTML = inactive
+        .map((s) => {
+          // Quem saiu sozinho só volta se inscrevendo de novo: sem restaurar.
+          const note = s.unsubscribed_at
+            ? `Descadastrou-se em ${formatDate(s.unsubscribed_at)}. Só volta se a própria pessoa se inscrever de novo.`
+            : `Excluído por ${s.deleted_by_name ?? 'alguém no Supabase'} em ${formatDate(s.deleted_at!)}.`;
+          return `
+        <article class="submission-card" data-subscriber="${s.id}">
+          <div class="submission-detail" style="border-top: none; padding-top: 1rem;">
+            <strong>${escapeHtml(s.email)}</strong>
+            <p class="admin-note" style="margin-top: 0.3rem;">${escapeHtml(note)}</p>
+            ${s.unsubscribed_at ? '' : '<div class="submission-actions"><button class="button secondary" data-restore type="button">Restaurar</button></div>'}
+          </div>
+        </article>`;
+        })
+        .join('');
+    }
+
     function renderNewsletter() {
+      if (showInactive) {
+        renderInactive();
+        return;
+      }
+
       renderList(
         newsletterList,
-        subscribers.map((s) => ({
+        subscribers.filter(isActive).map((s) => ({
           id: `news:${s.id}`,
           email: s.email,
           label: s.email,
@@ -159,7 +217,113 @@ import { site } from '../../data/site.config';
         })),
         'Ninguém inscrito na newsletter ainda.',
       );
+
+      newsletterList.querySelectorAll<HTMLElement>('[data-id]').forEach((card) => {
+        const subscriber = subscribers.find((s) => `news:${s.id}` === card.dataset.id)!;
+        card.dataset.subscriber = subscriber.id;
+        const actions = document.createElement('div');
+        actions.className = 'submission-detail';
+        actions.style.paddingTop = '0.25rem';
+        actions.innerHTML =
+          editingId === subscriber.id
+            ? `
+            <form class="submission-actions" style="align-items: flex-end;">
+              <div class="field" style="flex: 1; min-width: 14rem;">
+                <label for="edit-${subscriber.id}">E-mail</label>
+                <input id="edit-${subscriber.id}" type="email" required maxlength="254" value="${escapeHtml(subscriber.email)}" />
+              </div>
+              <button class="button primary" type="submit">Salvar</button>
+              <button class="button secondary" data-cancel type="button">Cancelar</button>
+            </form>`
+            : `
+            <div class="submission-actions">
+              <button class="button secondary" data-edit type="button">Editar</button>
+              <button class="button secondary" data-delete type="button">Excluir</button>
+            </div>`;
+        card.appendChild(actions);
+      });
     }
+
+    // Grava no banco e redesenha com o que ele devolveu (autor e data da
+    // exclusão são preenchidos lá).
+    async function updateSubscriber(id: string, change: { email?: string; deleted_at?: string | null }, done: string) {
+      const { data, error } = await supabase
+        .from('newsletter_subscribers')
+        .update(change)
+        .eq('id', id)
+        .select(SUBSCRIBER_COLUMNS)
+        .maybeSingle();
+
+      if (error || !data) {
+        setNewsletterStatus(
+          error?.code === '23505'
+            ? 'Esse e-mail já está na lista, entre os inscritos ou entre os que saíram.'
+            : 'Não deu para salvar agora. Tente de novo.',
+          'error',
+        );
+        return false;
+      }
+
+      const updated = data as Subscriber;
+      subscribers = subscribers.map((s) => (s.id === id ? updated : s));
+      const key = `news:${id}`;
+      if (!isActive(updated)) selected.delete(key);
+      else if (selected.has(key)) selected.set(key, updated.email);
+      updateSummary();
+      editingId = null;
+      setNewsletterStatus(done, 'success');
+      renderNewsletter();
+      return true;
+    }
+
+    newsletterList.addEventListener('click', async (event) => {
+      const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
+      const id = button?.closest<HTMLElement>('[data-subscriber]')?.dataset.subscriber;
+      const subscriber = subscribers.find((s) => s.id === id);
+      if (!button || !subscriber) return;
+
+      if (button.hasAttribute('data-edit') || button.hasAttribute('data-cancel')) {
+        editingId = button.hasAttribute('data-edit') ? subscriber.id : null;
+        setNewsletterStatus('');
+        renderNewsletter();
+      } else if (button.hasAttribute('data-delete')) {
+        if (!confirm(`Excluir ${subscriber.email} do mailing? Dá para restaurar depois.`)) return;
+        button.disabled = true;
+        const ok = await updateSubscriber(
+          subscriber.id,
+          { deleted_at: new Date().toISOString() },
+          `${subscriber.email} saiu do mailing.`,
+        );
+        button.disabled = ok;
+        // Um candidato com o mesmo e-mail também sai da lista de cima.
+        if (ok) await loadCandidates();
+      } else if (button.hasAttribute('data-restore')) {
+        button.disabled = true;
+        const ok = await updateSubscriber(subscriber.id, { deleted_at: null }, `${subscriber.email} voltou ao mailing.`);
+        button.disabled = ok;
+        if (ok) await loadCandidates();
+      }
+    });
+
+    newsletterList.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const editForm = event.target as HTMLFormElement;
+      const id = editForm.closest<HTMLElement>('[data-subscriber]')!.dataset.subscriber!;
+      const email = editForm.querySelector('input')!.value.trim().toLowerCase();
+      const button = editForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      button.disabled = true;
+      if (!(await updateSubscriber(id, { email }, 'E-mail atualizado.'))) button.disabled = false;
+    });
+
+    newsletterTabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        newsletterTabs.forEach((t) => t.classList.toggle('active', t === tab));
+        showInactive = tab.dataset.list === 'inactive';
+        editingId = null;
+        setNewsletterStatus('');
+        renderNewsletter();
+      });
+    });
 
     tabs.forEach((tab) => {
       tab.addEventListener('click', () => {
@@ -170,25 +334,30 @@ import { site } from '../../data/site.config';
       });
     });
 
-    async function load() {
-      const [cfpResult, newsletterResult] = await Promise.all([
-        supabase.rpc('mailing_candidates'),
-        supabase.from('newsletter_subscribers').select('id, email, created_at').order('created_at', { ascending: false }),
-      ]);
-
-      if (cfpResult.error || !cfpResult.data) {
+    async function loadCandidates() {
+      const { data, error } = await supabase.rpc('mailing_candidates');
+      if (error || !data) {
         cfpList.innerHTML = '<p class="admin-empty-state">Não foi possível carregar os candidatos agora.</p>';
-      } else {
-        submissions = cfpResult.data as Submission[];
-        renderCfp();
+        return;
       }
+      submissions = data as Submission[];
+      const ids = new Set(submissions.map((s) => `cfp:${s.id}`));
+      for (const id of selected.keys()) if (id.startsWith('cfp:') && !ids.has(id)) selected.delete(id);
+      updateSummary();
+      renderCfp();
+    }
 
-      if (newsletterResult.error || !newsletterResult.data) {
+    async function loadSubscribers() {
+      const { data, error } = await supabase
+        .from('newsletter_subscribers')
+        .select(SUBSCRIBER_COLUMNS)
+        .order('created_at', { ascending: false });
+      if (error || !data) {
         newsletterList.innerHTML = '<p class="admin-empty-state">Não foi possível carregar os inscritos agora.</p>';
-      } else {
-        subscribers = newsletterResult.data as Subscriber[];
-        renderNewsletter();
+        return;
       }
+      subscribers = data as Subscriber[];
+      renderNewsletter();
     }
 
     form.addEventListener('submit', (e) => {
@@ -216,6 +385,7 @@ import { site } from '../../data/site.config';
       window.open(gmailUrl.toString(), '_blank', 'noopener');
     });
 
-    load();
+    loadCandidates();
+    loadSubscribers();
   </script>
 </AdminLayout>
