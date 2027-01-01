@@ -719,9 +719,11 @@ html[data-theme='dark'] .icon-moon { display: none; }
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+  min-width: 0;
 }
 
 .contact-card a {
+  overflow-wrap: anywhere;
   text-decoration: none;
   display: inline-flex;
   align-items: center;
@@ -1154,6 +1156,12 @@ body.translated-rtl {
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 0.9rem;
   margin-top: 1rem;
+}
+
+/* E-mail comprido quebra a linha em vez de invadir a coluna ao lado. */
+.submission-detail-grid > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .detail-label {
