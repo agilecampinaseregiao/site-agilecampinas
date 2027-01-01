@@ -30,6 +30,9 @@ const menu = [
   {
     href: '/admin/campanhas',
     label: 'Campanhas',
+    // Fora de uso por enquanto (ACS-11). A tela e os dados continuam lá: para
+    // o menu voltar, é só apagar a linha abaixo.
+    hidden: true,
     enabled: true,
     icon: '<path d="m3 11 18-5v12L3 14v-3z"></path><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"></path>',
   },
@@ -39,7 +42,7 @@ const menu = [
     enabled: true,
     icon: '<rect width="7" height="9" x="3" y="3" rx="1"></rect><rect width="7" height="5" x="14" y="3" rx="1"></rect><rect width="7" height="9" x="14" y="12" rx="1"></rect><rect width="7" height="5" x="3" y="16" rx="1"></rect>',
   },
-];
+].filter((item) => !item.hidden);
 
 // No build a página é /admin/eventos/ (com barra); no dev, sem.
 const currentPath = Astro.url.pathname.replace(/\/$/, '');
