@@ -24,6 +24,7 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
   </div>
 
   <script>
+    import { callApi } from '../../lib/api';
     import { supabase } from '../../lib/supabase';
     import { escapeHtml } from '../../lib/escape-html';
 
@@ -46,6 +47,7 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
       reviewed_at: string | null;
       deleted_at: string | null;
       deleted_by_name: string | null;
+      notified_at: string | null;
     };
 
     const LEVEL_LABEL: Record<string, string> = {
@@ -196,6 +198,15 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
               <button class="button secondary" data-action="pending" data-id="${submission.id}" type="button">Marcar pendente</button>
               <button class="button secondary" data-save-notes="${submission.id}" type="button">Salvar nota</button>
             </div>
+            ${
+              submission.notified_at
+                ? ''
+                : `
+            <p class="admin-note">A cópia por e-mail desta proposta não saiu.</p>
+            <div class="submission-actions" style="margin-top: 0.6rem;">
+              <button class="button secondary" data-send-copy="${submission.id}" type="button">Enviar cópia</button>
+            </div>`
+            }
             <div class="submission-actions">
               <button class="button secondary" data-edit="${submission.id}" type="button">Editar</button>
               <button class="button secondary" data-delete="${submission.id}" type="button">Excluir</button>
@@ -247,13 +258,29 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
       const { edit, delete: remove, restore } = button.dataset;
 
       // Nota digitada e não salva vai junto: a lista é redesenhada em seguida.
-      const typed = list.querySelector<HTMLTextAreaElement>(`[data-notes="${edit ?? remove}"]`)?.value;
-      const current = submissions.find((s) => s.id === (edit ?? remove));
+      const openId = edit ?? remove ?? button.dataset.sendCopy;
+      const typed = list.querySelector<HTMLTextAreaElement>(`[data-notes="${openId}"]`)?.value;
+      const current = submissions.find((s) => s.id === openId);
       if (current && typed !== undefined) current.review_notes = typed || null;
 
       if (edit || button.hasAttribute('data-cancel-edit')) {
         editing = Boolean(edit);
         setStatus('');
+        render();
+      } else if (button.dataset.sendCopy) {
+        button.disabled = true;
+        const { data, error } = await callApi<{ sent: boolean }>('/api/proposta', { id: button.dataset.sendCopy });
+        if (error !== null) {
+          button.disabled = false;
+          setStatus(error, 'error');
+          return;
+        }
+        if (!data.sent) {
+          setStatus('A cópia já saiu, está saindo agora ou a proposta foi excluída. Recarregue a página para ver.', 'error');
+          return;
+        }
+        submissions.find((s) => s.id === button.dataset.sendCopy)!.notified_at = new Date().toISOString();
+        setStatus('Cópia enviada para a comunidade e os Administradores.', 'success');
         render();
       } else if (remove || restore) {
         const { name } = submissions.find((s) => s.id === (remove ?? restore))!;

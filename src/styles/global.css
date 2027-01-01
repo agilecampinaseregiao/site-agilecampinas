@@ -1394,3 +1394,14 @@ body.translated-rtl {
   margin-top: 0.5rem;
   padding: 0 8px;
 }
+
+/* O gráfico estica para caber na tela; no celular isso espreme os números, que
+   já estão nos quadros acima dele. */
+@media (max-width: 640px) {
+  .chart-axis-label,
+  .chart-end-label,
+  .chart-end-dot,
+  .chart-end-ring {
+    display: none;
+  }
+}

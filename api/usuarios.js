@@ -1,7 +1,9 @@
 // Contas do painel (/admin/usuarios). Criar conta e gerar link de senha exigem
 // a chave de serviço do Supabase, que não pode ir para o navegador; por isso
 // passam por aqui. Listar e mudar acesso vão direto ao banco (schema.sql).
+import { group } from '../src/data/group.js';
 import { HttpError, jsonHandler } from '../server/http.js';
+import { mailReady, withMailer } from '../server/mail.js';
 import { requireMenu, serviceClient } from '../server/supabase.js';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -15,6 +17,39 @@ async function passwordLink(service, request, email) {
   const { data, error } = await service.auth.admin.generateLink({ type: 'recovery', email });
   if (error) throw new Error(`generateLink: ${error.message}`);
   return `${new URL(request.url).origin}/admin/definir-senha#${data.properties.hashed_token}`;
+}
+
+/**
+ * Gera o link e, se o envio estiver configurado, manda para a pessoa. O link
+ * volta para a tela de qualquer jeito: se o e-mail falhar ou cair no spam, o
+ * Administrador manda por outro caminho.
+ */
+async function deliverLink(service, request, email) {
+  const link = await passwordLink(service, request, email);
+  let emailed = false;
+  if (mailReady()) {
+    try {
+      await withMailer((send) =>
+        send({
+          to: [email],
+          subject: `Seu acesso ao painel do ${group.name}`,
+          text: [
+            `Você tem uma conta no painel do site do ${group.name}.`,
+            '',
+            'Crie a sua senha neste link, que vale uma vez e vence em pouco tempo:',
+            link,
+            '',
+            'Se vencer, peça outro a um Administrador do site.',
+            'Se você não esperava este e-mail, pode ignorar.',
+          ].join('\n'),
+        }),
+      );
+      emailed = true;
+    } catch (error) {
+      console.error('[usuarios] link não enviado:', error?.message);
+    }
+  }
+  return { link, emailed };
 }
 
 async function create(request, caller, body) {
@@ -47,14 +82,14 @@ async function create(request, caller, body) {
   });
   if (access.error) throw new Error(`set_panel_access: ${access.error.message}`);
 
-  return { link: await passwordLink(service, request, email) };
+  return deliverLink(service, request, email);
 }
 
 async function newLink(request, body) {
   const service = serviceClient();
   const { data, error } = await service.auth.admin.getUserById(String(body.userId ?? ''));
   if (error || !data.user?.email) throw new HttpError(404, 'Conta não encontrada.');
-  return { link: await passwordLink(service, request, data.user.email) };
+  return deliverLink(service, request, data.user.email);
 }
 
 export const POST = jsonHandler(async (request, body) => {
